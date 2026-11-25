@@ -54,15 +54,17 @@ Problems flagged for retry from the Problems page. Unique on `(user_id, problem_
 | Column | Notes |
 |---|---|
 | `user_id` | Primary key → `auth.users` |
-| `display_name` | Shown on the leaderboard; 2–32 characters |
+| `public_id` | Random id used in profile links (`/profile/<public_id>`); unique |
+| `display_name` | Shown on the leaderboard and profile pages; 2–32 characters |
 
 A row is created on signup by the `on_auth_user_created` trigger, with an anonymous
 handle like `coder-3f9a1c` (`default_display_name()`). Users change their name from the
 Leaderboard page.
 
 > Earlier versions used the part of the email before the `@` as the display name, which
-> exposed it to every user. Re-running `leaderboard.sql` replaces any name that still
-> equals the user's email prefix with the anonymous handle.
+> exposed it to every user, and let any signed-in user read every profile row (including
+> user ids). Re-running `leaderboard.sql` replaces any name that still equals the user's
+> email prefix with the anonymous handle, and restricts the table to each user's own row.
 
 ---
 
@@ -74,7 +76,7 @@ RLS is enabled on every table.
 |---|---|
 | `problems` | Users select, insert, update and delete only their own rows |
 | `bookmarks` | Users select, insert and delete only their own rows |
-| `profiles` | Any signed-in user can read display names; users update only their own |
+| `profiles` | Users read and update only their own row; other users' names reach the app only through the functions below |
 
 ---
 
@@ -82,11 +84,13 @@ RLS is enabled on every table.
 
 ### `get_leaderboard(date_from timestamptz, date_to timestamptz)`
 
-The only cross-user view. It runs with owner rights (`SECURITY DEFINER`) to aggregate
+Cross-user rankings. It runs with owner rights (`SECURITY DEFINER`) to aggregate
 across users, and returns only aggregates — no problem rows and no user ids:
 
 | Column | Meaning |
 |---|---|
+| `rank` | 1 = best (ties broken by solved, accuracy, then name) |
+| `public_id` | The profile's public id, for profile links |
 | `display_name` | From `profiles` |
 | `is_current_user` | True on the caller's own row |
 | `total_submissions` | Sum of `attempts` (an accepted row counts at least 1) |
@@ -95,8 +99,24 @@ across users, and returns only aggregates — no problem rows and no user ids:
 | `accuracy` | Accepted submissions ÷ submissions × 100 |
 | `points` | Easy 1, Medium 3, Hard 5 — per distinct solved problem |
 
-Rows are filtered by `started_at` and ordered by points. Only the `authenticated` role
+Rows are filtered by `started_at` and ordered by rank. Only the `authenticated` role
 can call it (execute is revoked from `anon`).
+
+### `get_public_profile(profile_id uuid)`
+
+What the profile page shows for `/profile/<public_id>`. Also `SECURITY DEFINER`, also
+signed-in users only, and returns `null` when no profile has that id. Returns JSON:
+
+| Key | Contents |
+|---|---|
+| `public_id`, `display_name`, `is_current_user` | Identity (no user id or email) |
+| `member_since` | When the account was created |
+| `stats` | The user's all-time `get_leaderboard` row (rank, solved by difficulty, points, accuracy, submissions) plus `participants`; `null` if they haven't solved anything |
+| `activity` | `[{ day, solved }]` — accepted solves per day for the last year, by the solver's local day |
+| `topics` | `[{ tag, solved }]` — top 8 tags by distinct problems solved |
+| `recent` | `[{ problem_name, problem_title, difficulty, solved_on }]` — 10 most recently solved problems |
+
+Time spent per problem, failed attempts and in-progress work are never included.
 
 ### Others
 

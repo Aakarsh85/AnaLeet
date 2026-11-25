@@ -193,7 +193,19 @@ Deep performance analysis across 9 charts, with a 7d / 30d / 90d / All range fil
 ### Leaderboard `/leaderboard`
 Cross-user rankings. Shows a top-3 podium, full rankings table, and your personal
 rank strip at the bottom, where you can change your display name. Filterable by
-This Week, This Month, or All Time.
+This Week, This Month, or All Time (kept in the URL, e.g. `?range=week`).
+Click anyone — on the podium or in the table — to open their profile.
+
+### Profile `/profile/:id`
+A user's public profile, opened from the leaderboard: display name, rank, member-since
+date, problems solved by difficulty, points, accuracy, current streak, a one-year
+activity heatmap, top topics, and recently solved problems. **Back to Leaderboard**
+returns to the same leaderboard view. On your own profile you can change your display
+name. Profiles are visible to signed-in users; a signed-out visitor following a profile
+link is asked to sign in and then taken to that profile.
+
+> Profiles never show time spent per problem, failed attempts, email addresses or user ids.
+> The `:id` is a random profile id, not the account id.
 
 #### Points system
 | Difficulty | Points per solved problem |
@@ -255,7 +267,7 @@ Problems flagged for retry from the Problems page. Stores `problem_name`, `diffi
 
 ### `profiles`
 One row per user, created automatically on signup. Stores the `display_name` shown on
-the leaderboard.
+the leaderboard and profile pages, and the `public_id` used in profile links.
 
 ---
 
@@ -283,18 +295,21 @@ leetflow/
 │       │   ├── supabase.js               # Supabase client
 │       │   ├── dataProcessor.js          # All data transforms — add analytics here
 │       │   ├── useProblems.js            # Shared data provider used by every page
+│       │   ├── profiles.js               # Leaderboard, public profiles, display names
 │       │   └── bookmarks.js              # Bookmark system
 │       ├── components/
 │       │   ├── Layout.jsx                # Sidebar + header — add nav items here
 │       │   ├── UI.jsx                    # Design tokens and shared components
 │       │   ├── DateRangeFilter.jsx       # 7d / 30d / 90d / All selector
-│       │   └── charts/                   # Recharts wrappers
+│       │   ├── DisplayNameEditor.jsx     # Change your display name
+│       │   └── charts/                   # Heatmap, difficulty bars, Recharts wrappers
 │       └── pages/
 │           ├── LoginPage.jsx
 │           ├── DashboardPage.jsx
 │           ├── ProblemsPage.jsx
 │           ├── AnalyticsPage.jsx
-│           └── LeaderboardPage.jsx
+│           ├── LeaderboardPage.jsx
+│           └── ProfilePage.jsx           # /profile/:id
 │
 ├── supabase/
 │   ├── schema.sql            # Run first (safe to re-run)

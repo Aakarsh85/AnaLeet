@@ -1,18 +1,21 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../App.jsx";
-import { supabase } from "../lib/supabase.js";
 import { calcStreak } from "../lib/dataProcessor.js";
+import { fetchLeaderboard, profilePath } from "../lib/profiles.js";
 import { useProblems } from "../lib/useProblems.js";
-import { BentoCard, ErrorBanner, C, LoadingSpinner } from "../components/UI.jsx";
+import DisplayNameEditor from "../components/DisplayNameEditor.jsx";
+import { Avatar, BentoCard, ErrorBanner, RANK_ACCENT, C, LoadingSpinner } from "../components/UI.jsx";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
+// `key` is kept in the URL (?range=week) so returning from a profile page
+// restores the same view.
 const TIME_FILTERS = [
-  { label: "This Week",  days: 7    },
-  { label: "This Month", days: 30   },
-  { label: "All Time",   days: null },
+  { key: "week",  label: "This Week",  days: 7    },
+  { key: "month", label: "This Month", days: 30   },
+  { key: "all",   label: "All Time",   days: null },
 ];
-
-const RANK_ACCENT = { 1: "#f59e0b", 2: C.muted, 3: C.orange };
+const DEFAULT_FILTER = "all";
 
 // The podium is only shown once there are at least 3 entries; until then
 // everyone is listed in the rankings table.
@@ -21,76 +24,93 @@ function podiumSizeFor(entries) {
   return entries.length >= PODIUM_SIZE ? PODIUM_SIZE : 0;
 }
 
-// ─── Data fetching ────────────────────────────────────────────────────────────
-// Entries never include user ids; the signed-in user's row has is_current_user.
-async function fetchLeaderboard({ days }) {
-  const dateFrom = days
-    ? new Date(Date.now() - days * 86_400_000).toISOString()
-    : null;
-  const { data, error } = await supabase.rpc("get_leaderboard", {
-    date_from: dateFrom,
-    date_to: null,
-  });
-  if (error) throw error;
-  return data || [];
-}
-
-// ─── Display name ─────────────────────────────────────────────────────────────
-function DisplayNameEditor({ userId, currentName, onSaved }) {
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(currentName);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-
-  useEffect(() => setName(currentName), [currentName]);
-
-  async function save(e) {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (trimmed.length < 2 || trimmed.length > 32) {
-      setError("Use 2–32 characters.");
-      return;
-    }
-    setSaving(true);
-    const { error } = await supabase.from("profiles").update({ display_name: trimmed }).eq("user_id", userId);
-    setSaving(false);
-    if (error) { setError(error.message); return; }
-    setError(null);
-    setEditing(false);
-    onSaved();
-  }
-
-  if (!editing) {
-    return (
-      <button onClick={() => setEditing(true)} title="Change the name other users see"
-        style={{ background: "transparent", border: "none", color: C.blue, fontSize: 12, cursor: "pointer", padding: 0, display: "flex", alignItems: "center", gap: 4 }}>
-        <span className="material-symbols-outlined" style={{ fontSize: 14 }}>edit</span>
-        Change display name
-      </button>
-    );
-  }
-
-  return (
-    <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ display: "flex", gap: 6 }}>
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} autoFocus
-          style={{ flex: 1, minWidth: 0, padding: "6px 10px", background: "#0e0e10", border: "1px solid #23232E", borderRadius: 6, color: "#e5e1e4", fontSize: 13, outline: "none" }} />
-        <button type="submit" disabled={saving}
-          style={{ padding: "6px 10px", background: C.blue, border: "none", borderRadius: 6, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", opacity: saving ? 0.6 : 1 }}>
-          Save
-        </button>
-        <button type="button" onClick={() => { setEditing(false); setName(currentName); setError(null); }}
-          style={{ padding: "6px 10px", background: "transparent", border: "1px solid #23232E", borderRadius: 6, color: C.muted, fontSize: 12, cursor: "pointer" }}>
-          Cancel
-        </button>
-      </div>
-      {error && <span style={{ fontSize: 11, color: "#ffb4ab" }}>{error}</span>}
-    </form>
-  );
+// Link target + state for an entry's profile; null if it can't be linked
+// (e.g. the database hasn't been updated with profile ids yet).
+function useProfileLink() {
+  const location = useLocation();
+  const backTo = location.pathname + location.search;
+  return (entry) => {
+    const to = profilePath(entry.public_id);
+    return to ? { to, state: { backTo } } : null;
+  };
 }
 
 // ─── Podium ───────────────────────────────────────────────────────────────────
-function Podium({ entries }) {
+function PodiumCard({ entry, rank, link }) {
+  const [hover, setHover] = useState(false);
+  const accent        = RANK_ACCENT[rank];
+  const isFirst       = rank === 1;
+  const isCurrentUser = entry.is_current_user;
+
+  const card = (
+    <BentoCard
+      style={{
+        padding: isFirst ? "28px 24px" : "20px 24px",
+        display: "flex", flexDirection: "column", alignItems: "center", gap: 12,
+        position: "relative", height: "100%",
+        transition: "border-color 0.15s, box-shadow 0.15s",
+        ...(isFirst       && { border: `1px solid rgba(245,158,11,0.35)`, boxShadow: "0 0 30px rgba(245,158,11,0.08)" }),
+        ...(isCurrentUser && !isFirst && { border: `1px solid rgba(0,112,255,0.3)` }),
+        ...(link && hover && { border: `1px solid ${accent}80`, boxShadow: `0 0 24px ${accent}26` }),
+      }}
+    >
+      <span style={{ position: "absolute", top: 12, left: 16, fontSize: 12, fontWeight: 900, color: accent, fontFamily: "monospace" }}>
+        #{rank}
+      </span>
+      {link && (
+        <span className="material-symbols-outlined" style={{ position: "absolute", top: 10, right: 14, fontSize: 18, color: hover ? accent : C.subtle, transition: "color 0.15s" }}>
+          arrow_outward
+        </span>
+      )}
+
+      <Avatar name={entry.display_name} size={isFirst ? 72 : 56} accent={accent} />
+
+      {/* Name + solved */}
+      <div style={{ textAlign: "center" }}>
+        <p style={{ fontSize: isFirst ? 16 : 14, fontWeight: 700, color: isCurrentUser ? C.blue : "#fff", marginBottom: 2 }}>
+          {entry.display_name}
+          {isCurrentUser && <span style={{ fontSize: 10, color: C.blue, marginLeft: 6 }}>YOU</span>}
+        </p>
+        <p style={{ fontSize: 12, color: C.muted }}>{entry.total_solved} solved</p>
+      </div>
+
+      {/* Accuracy + points chips */}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
+        <span style={{
+          padding: "3px 8px", borderRadius: 9999, fontSize: 10, fontWeight: 700,
+          background: `${accent}18`, color: accent, border: `1px solid ${accent}30`,
+        }}>
+          {Number(entry.accuracy)}% ACC
+        </span>
+        <span style={{
+          padding: "3px 8px", borderRadius: 9999, fontSize: 10, fontWeight: 700,
+          background: "rgba(0,112,255,0.1)", color: C.blue, border: "1px solid rgba(0,112,255,0.2)",
+        }}>
+          {Number(entry.points).toLocaleString()} PTS
+        </span>
+      </div>
+    </BentoCard>
+  );
+
+  if (!link) return card;
+  return (
+    <Link
+      to={link.to}
+      state={link.state}
+      aria-label={`View ${entry.display_name}'s profile (rank ${rank})`}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      style={{ display: "block", textDecoration: "none", color: "inherit", borderRadius: 12, transform: hover ? "translateY(-3px)" : "none", transition: "transform 0.15s" }}
+    >
+      {card}
+    </Link>
+  );
+}
+
+export function Podium({ entries }) {
+  const linkFor = useProfileLink();
   // Visual order: 2nd · 1st · 3rd
   const slots = [
     { entry: entries[1], rank: 2 },
@@ -99,65 +119,10 @@ function Podium({ entries }) {
   ].filter((s) => s.entry);
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 24 }}>
-      {slots.map(({ entry, rank }) => {
-        const accent        = RANK_ACCENT[rank];
-        const isFirst       = rank === 1;
-        const isCurrentUser = entry.is_current_user;
-
-        return (
-          <BentoCard
-            key={rank}
-            style={{
-              padding: isFirst ? "28px 24px" : "20px 24px",
-              display: "flex", flexDirection: "column", alignItems: "center", gap: 12,
-              position: "relative",
-              ...(isFirst       && { border: `1px solid rgba(245,158,11,0.35)`, boxShadow: "0 0 30px rgba(245,158,11,0.08)" }),
-              ...(isCurrentUser && !isFirst && { border: `1px solid rgba(0,112,255,0.3)` }),
-            }}
-          >
-            <span style={{ position: "absolute", top: 12, left: 16, fontSize: 12, fontWeight: 900, color: accent, fontFamily: "monospace" }}>
-              #{rank}
-            </span>
-
-            {/* Avatar initial */}
-            <div style={{
-              width: isFirst ? 72 : 56, height: isFirst ? 72 : 56,
-              borderRadius: "50%", flexShrink: 0,
-              background: `${accent}18`, border: `2px solid ${accent}40`,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              fontSize: isFirst ? 26 : 20, fontWeight: 900, color: accent,
-            }}>
-              {(entry.display_name || "?")[0].toUpperCase()}
-            </div>
-
-            {/* Name + solved */}
-            <div style={{ textAlign: "center" }}>
-              <p style={{ fontSize: isFirst ? 16 : 14, fontWeight: 700, color: isCurrentUser ? C.blue : "#fff", marginBottom: 2 }}>
-                {entry.display_name}
-                {isCurrentUser && <span style={{ fontSize: 10, color: C.blue, marginLeft: 6 }}>YOU</span>}
-              </p>
-              <p style={{ fontSize: 12, color: C.muted }}>{entry.total_solved} solved</p>
-            </div>
-
-            {/* Accuracy + points chips */}
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
-              <span style={{
-                padding: "3px 8px", borderRadius: 9999, fontSize: 10, fontWeight: 700,
-                background: `${accent}18`, color: accent, border: `1px solid ${accent}30`,
-              }}>
-                {Number(entry.accuracy)}% ACC
-              </span>
-              <span style={{
-                padding: "3px 8px", borderRadius: 9999, fontSize: 10, fontWeight: 700,
-                background: "rgba(0,112,255,0.1)", color: C.blue, border: "1px solid rgba(0,112,255,0.2)",
-              }}>
-                {Number(entry.points).toLocaleString()} PTS
-              </span>
-            </div>
-          </BentoCard>
-        );
-      })}
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 24, alignItems: "stretch" }}>
+      {slots.map(({ entry, rank }) => (
+        <PodiumCard key={rank} entry={entry} rank={rank} link={linkFor(entry)} />
+      ))}
     </div>
   );
 }
@@ -175,37 +140,55 @@ function AccuracyCell({ value }) {
   );
 }
 
-function Row({ entry, rank }) {
+function Row({ entry, rank, link }) {
+  const navigate = useNavigate();
+  const [hover, setHover] = useState(false);
   const isCurrentUser = entry.is_current_user;
+  const nameColor = isCurrentUser || (link && hover) ? C.blue : "#fff";
+
+  // The whole row is clickable with the mouse; keyboard users reach the
+  // profile through the name, which is a real link.
+  function openProfile(e) {
+    if (!link || e.target.closest("a, button")) return;
+    navigate(link.to, { state: link.state });
+  }
+
+  const name = (
+    <span style={{ fontSize: 13, fontWeight: 600, color: nameColor, textDecoration: link && hover ? "underline" : "none", textUnderlineOffset: 3 }}>
+      {entry.display_name}
+      {isCurrentUser && <span style={{ fontSize: 10, color: C.blue, marginLeft: 6 }}>(You)</span>}
+    </span>
+  );
+
   return (
     <tr
+      onClick={openProfile}
+      title={link ? `View ${entry.display_name}'s profile` : undefined}
       style={{
         borderBottom: "1px solid #23232E",
-        background: isCurrentUser ? "rgba(0,112,255,0.06)" : "transparent",
+        background: hover ? "rgba(42,42,44,0.45)" : isCurrentUser ? "rgba(0,112,255,0.06)" : "transparent",
         transition: "background 0.1s",
+        cursor: link ? "pointer" : "default",
       }}
-      onMouseEnter={(e) => { if (!isCurrentUser) e.currentTarget.style.background = "rgba(42,42,44,0.3)"; }}
-      onMouseLeave={(e) => { if (!isCurrentUser) e.currentTarget.style.background = "transparent"; }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
     >
       <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 700, color: isCurrentUser ? C.blue : C.muted, fontFamily: "monospace" }}>
         {rank}
       </td>
       <td style={{ padding: "14px 16px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{
-            width: 32, height: 32, borderRadius: "50%", flexShrink: 0,
-            background: isCurrentUser ? "rgba(0,112,255,0.15)" : C.container,
-            border: `1px solid ${isCurrentUser ? "rgba(0,112,255,0.3)" : "#23232E"}`,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: 13, fontWeight: 700,
-            color: isCurrentUser ? C.blue : C.muted,
-          }}>
-            {(entry.display_name || "?")[0].toUpperCase()}
-          </div>
-          <span style={{ fontSize: 13, fontWeight: 600, color: isCurrentUser ? C.blue : "#fff" }}>
-            {entry.display_name}
-            {isCurrentUser && <span style={{ fontSize: 10, color: C.blue, marginLeft: 6 }}>(You)</span>}
-          </span>
+          <Avatar
+            name={entry.display_name}
+            size={32}
+            accent={isCurrentUser ? C.blue : C.muted}
+            background={isCurrentUser ? "rgba(0,112,255,0.15)" : C.container}
+            borderColor={isCurrentUser ? "rgba(0,112,255,0.3)" : "#23232E"}
+          />
+          {link
+            ? <Link to={link.to} state={link.state} style={{ textDecoration: "none" }}
+                onFocus={() => setHover(true)} onBlur={() => setHover(false)}>{name}</Link>
+            : name}
         </div>
       </td>
       <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 600, color: "#fff" }}>{entry.total_solved}</td>
@@ -219,13 +202,22 @@ function Row({ entry, rank }) {
       </td>
       <td style={{ padding: "14px 16px" }}><AccuracyCell value={Number(entry.accuracy)} /></td>
       <td style={{ padding: "14px 16px", fontSize: 14, fontWeight: 800, color: isCurrentUser ? C.blue : "#fff" }}>
-        {Number(entry.points).toLocaleString()}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          {Number(entry.points).toLocaleString()}
+          {link && (
+            <span className="material-symbols-outlined" aria-hidden="true"
+              style={{ fontSize: 18, color: hover ? C.blue : "transparent", transition: "color 0.15s" }}>
+              chevron_right
+            </span>
+          )}
+        </div>
       </td>
     </tr>
   );
 }
 
-function RankingsTable({ entries }) {
+export function RankingsTable({ entries }) {
+  const linkFor         = useProfileLink();
   const podiumSize      = podiumSizeFor(entries);
   const tableEntries    = entries.slice(podiumSize);
   const currentUserRank = entries.findIndex((e) => e.is_current_user) + 1;
@@ -239,7 +231,7 @@ function RankingsTable({ entries }) {
         <h3 style={{ fontSize: 16, fontWeight: 700, color: "#fff" }}>Global Rankings</h3>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span className="material-symbols-outlined" style={{ fontSize: 16, color: C.muted }}>group</span>
-          <span style={{ fontSize: 12, color: C.muted }}>{entries.length} participants</span>
+          <span style={{ fontSize: 12, color: C.muted }}>{entries.length} participants · click anyone to view their profile</span>
         </div>
       </div>
 
@@ -262,7 +254,7 @@ function RankingsTable({ entries }) {
             </tr>
           )}
           {tableEntries.map((entry, i) => (
-            <Row key={podiumSize + i} entry={entry} rank={podiumSize + i + 1} />
+            <Row key={entry.public_id ?? podiumSize + i} entry={entry} rank={podiumSize + i + 1} link={linkFor(entry)} />
           ))}
 
           {/* Current user's row repeated here if they're on the podium (not in the table) */}
@@ -273,7 +265,7 @@ function RankingsTable({ entries }) {
                   <span style={{ fontSize: 10, color: C.subtle }}>· · ·</span>
                 </td>
               </tr>
-              <Row entry={currentEntry} rank={currentUserRank} />
+              <Row entry={currentEntry} rank={currentUserRank} link={linkFor(currentEntry)} />
             </>
           )}
         </tbody>
@@ -286,18 +278,27 @@ function RankingsTable({ entries }) {
 export default function LeaderboardPage() {
   const { user }                        = useAuth();
   const { problems: myProblems }        = useProblems();
+  const linkFor                         = useProfileLink();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [entries, setEntries]           = useState([]);
   const [loading, setLoading]           = useState(true);
   const [error, setError]               = useState(null);
-  const [filterIdx, setFilterIdx]       = useState(2); // default: All Time
   const [reloadKey, setReloadKey]       = useState(0);
+
+  const filter = TIME_FILTERS.find((f) => f.key === searchParams.get("range"))
+    ?? TIME_FILTERS.find((f) => f.key === DEFAULT_FILTER);
+
+  function selectFilter(key) {
+    // replace: switching filters shouldn't pile up browser history entries
+    setSearchParams(key === DEFAULT_FILTER ? {} : { range: key }, { replace: true });
+  }
 
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchLeaderboard({ days: TIME_FILTERS[filterIdx].days })
+    fetchLeaderboard({ days: filter.days })
       // Before leaderboard.sql is re-run, the function returns user_id instead
       // of is_current_user — handle both.
       .then((lb) => lb.map((e) => ({ ...e, is_current_user: e.is_current_user ?? e.user_id === user.id })))
@@ -305,7 +306,7 @@ export default function LeaderboardPage() {
       .catch((e) => { if (!cancelled) setError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [user, filterIdx, reloadKey]);
+  }, [user, filter.days, reloadKey]);
 
   const myStats = useMemo(() => {
     const rank = entries.findIndex((e) => e.is_current_user) + 1;
@@ -314,6 +315,8 @@ export default function LeaderboardPage() {
   }, [entries, myProblems]);
 
   if (loading) return <LoadingSpinner />;
+
+  const myProfileLink = myStats ? linkFor(myStats) : null;
 
   return (
     <div style={{ maxWidth: 1440, margin: "0 auto" }}>
@@ -327,12 +330,12 @@ export default function LeaderboardPage() {
 
         {/* Time filter */}
         <div style={{ display: "flex", gap: 4, background: C.container, padding: 4, borderRadius: 8, border: "1px solid #23232E" }}>
-          {TIME_FILTERS.map((f, i) => (
-            <button key={f.label} onClick={() => setFilterIdx(i)} style={{
+          {TIME_FILTERS.map((f) => (
+            <button key={f.key} onClick={() => selectFilter(f.key)} style={{
               padding: "6px 14px", borderRadius: 6, fontSize: 12, fontWeight: 600,
               border: "none", cursor: "pointer", transition: "all 0.15s",
-              background: filterIdx === i ? C.blue : "transparent",
-              color:      filterIdx === i ? "#fff" : C.muted,
+              background: filter.key === f.key ? C.blue : "transparent",
+              color:      filter.key === f.key ? "#fff" : C.muted,
             }}>
               {f.label}
             </button>
@@ -357,8 +360,15 @@ export default function LeaderboardPage() {
               <p style={{ fontSize: 24, fontWeight: 900, color: "#fff" }}>
                 #{myStats.rank} <span style={{ fontSize: 13, color: C.muted, fontWeight: 400 }}>of {myStats.total} as {myStats.display_name}</span>
               </p>
-              <div style={{ marginTop: 6 }}>
+              <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
                 <DisplayNameEditor userId={user.id} currentName={myStats.display_name} onSaved={() => setReloadKey((k) => k + 1)} />
+                {myProfileLink && (
+                  <Link to={myProfileLink.to} state={myProfileLink.state}
+                    style={{ color: C.blue, fontSize: 12, textDecoration: "none", display: "flex", alignItems: "center", gap: 4 }}>
+                    <span className="material-symbols-outlined" style={{ fontSize: 14 }}>person</span>
+                    View my profile
+                  </Link>
+                )}
               </div>
             </div>
           </BentoCard>

@@ -33,6 +33,24 @@ export function BentoCard({ children, style, className }) {
   );
 }
 
+// Podium colours for ranks 1–3 (leaderboard and profile pages)
+export const RANK_ACCENT = { 1: "#f59e0b", 2: C.muted, 3: C.orange };
+
+// Round avatar with the name's initial (leaderboard podium, rows, profile header)
+export function Avatar({ name, size = 32, accent = C.muted, background, borderColor }) {
+  return (
+    <div style={{
+      width: size, height: size, borderRadius: "50%", flexShrink: 0,
+      background: background ?? `${accent}18`,
+      border: `${size >= 48 ? 2 : 1}px solid ${borderColor ?? `${accent}40`}`,
+      display: "flex", alignItems: "center", justifyContent: "center",
+      fontSize: Math.round(size * 0.38), fontWeight: size >= 48 ? 900 : 700, color: accent,
+    }}>
+      {(name || "?")[0].toUpperCase()}
+    </div>
+  );
+}
+
 export function SectionLabel({ children }) {
   return (
     <p style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: C.muted }}>

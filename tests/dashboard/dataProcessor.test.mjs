@@ -14,6 +14,7 @@ const {
   localDateKey, calcStreak, buildHeatmapData, groupByDate, effectiveStatus,
   buildAttemptEfficiencyTrend, buildDifficultyProgressionData, buildSessionData, fetchProblems,
   problemTitle, solvedProblems, buildDifficultyData, problemsToCsv, generateInsights,
+  buildHeatmapDays, streakFromDays, difficultyBreakdown,
 } = dp;
 
 // Local-time fixture helpers
@@ -59,6 +60,24 @@ test("heatmap: Sunday-aligned weeks ending today", () => {
   assert.equal(days.at(-1).date, "2026-11-25");
   assert.equal(days.at(-1).count, 1);
   assert.ok(days.length >= 365 && days.length <= 371);
+});
+
+test("heatmap from per-day counts (public profiles) matches the one from rows", () => {
+  const fromRows = buildHeatmapData([acc(at(2026, 11, 25)), acc(at(2026, 11, 25, 9)), acc(at(2026, 11, 20))], today);
+  const fromCounts = buildHeatmapDays({ "2026-11-25": 2, "2026-11-20": 1 }, today);
+  assert.deepEqual(fromCounts, fromRows);
+});
+
+test("streakFromDays follows the same rule as calcStreak", () => {
+  assert.equal(streakFromDays(["2026-11-25", "2026-11-24", "2026-11-23", "2026-11-20"], today), 3);
+  assert.equal(streakFromDays(["2026-11-24"], today), 1);
+  assert.equal(streakFromDays(["2026-11-22"], today), 0);
+  assert.equal(streakFromDays([], today), 0);
+});
+
+test("difficultyBreakdown tolerates missing or string counts", () => {
+  assert.deepEqual(difficultyBreakdown({ easy: "4", medium: 2 }).map((d) => d.count), [4, 2, 0]);
+  assert.deepEqual(difficultyBreakdown().map((d) => d.name), ["Easy", "Medium", "Hard"]);
 });
 
 test("weekly charts: 8 most recent weeks, oldest → newest", () => {

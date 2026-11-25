@@ -117,18 +117,32 @@ export function groupByDate(problems) {
 
 /**
  * Heatmap days covering the last year, starting on a Sunday so that each run
- * of 7 days is one Sunday–Saturday column.
+ * of 7 days is one Sunday–Saturday column. `countsByDate` maps YYYY-MM-DD to
+ * the number of accepted solves that day.
  */
-export function buildHeatmapData(problems, today = new Date()) {
-  const byDate = groupByDate(problems);
+export function buildHeatmapDays(countsByDate, today = new Date()) {
   const start = startOfWeek(subDays(today, 364)); // weeks start on Sunday
   const days = [];
   const span = differenceInCalendarDays(today, start);
   for (let i = 0; i <= span; i++) {
     const key = format(addDays(start, i), "yyyy-MM-dd");
-    days.push({ date: key, count: byDate[key] ?? 0 });
+    days.push({ date: key, count: countsByDate[key] ?? 0 });
   }
   return days;
+}
+
+/** Heatmap days from the signed-in user's own problem rows */
+export function buildHeatmapData(problems, today = new Date()) {
+  return buildHeatmapDays(groupByDate(problems), today);
+}
+
+/** Easy / Medium / Hard rows for the difficulty bars */
+export function difficultyBreakdown({ easy = 0, medium = 0, hard = 0 } = {}) {
+  return [
+    { name: "Easy", count: Number(easy) || 0, color: "#22c55e" },
+    { name: "Medium", count: Number(medium) || 0, color: "#f59e0b" },
+    { name: "Hard", count: Number(hard) || 0, color: "#f43f5e" },
+  ];
 }
 
 /** Distinct solved problems per difficulty */
@@ -137,11 +151,7 @@ export function buildDifficultyData(problems) {
   for (const { difficulty } of solvedProblems(problems)) {
     if (difficulty in counts) counts[difficulty]++;
   }
-  return [
-    { name: "Easy", count: counts.easy, color: "#22c55e" },
-    { name: "Medium", count: counts.medium, color: "#f59e0b" },
-    { name: "Hard", count: counts.hard, color: "#f43f5e" },
-  ];
+  return difficultyBreakdown(counts);
 }
 
 /** Time trend — weekly average solve time */
@@ -322,12 +332,18 @@ export function generateInsights(problems) {
  * isn't over yet. Any missed day ends the streak.
  */
 export function calcStreak(problems, today = new Date()) {
-  const solvedDays = new Set(
+  return streakFromDays(
     problems
       .filter((p) => p.status === "accepted")
       .map((p) => localDateKey(p.started_at))
-      .filter(Boolean)
+      .filter(Boolean),
+    today
   );
+}
+
+/** Same rule as calcStreak, from a list of YYYY-MM-DD days with a solve. */
+export function streakFromDays(days, today = new Date()) {
+  const solvedDays = new Set(days);
 
   let cursor = today;
   if (!solvedDays.has(format(cursor, "yyyy-MM-dd"))) cursor = subDays(cursor, 1);

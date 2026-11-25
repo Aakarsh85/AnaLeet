@@ -6,9 +6,15 @@
 -- ─── 1. Profiles table ───────────────────────────────────────────────────────
 create table if not exists public.profiles (
   user_id      uuid primary key references auth.users(id) on delete cascade,
+  public_id    uuid not null default gen_random_uuid(),
   display_name text not null,
   created_at   timestamptz default now()
 );
+
+-- public_id identifies a profile in links (/profile/<public_id>) so the auth
+-- user id is never exposed to other users. Added after the first release.
+alter table public.profiles add column if not exists public_id uuid not null default gen_random_uuid();
+create unique index if not exists profiles_public_id_key on public.profiles (public_id);
 
 -- Display names are shown to every signed-in user. NOT VALID: applies to new
 -- and changed names without failing on existing ones.
@@ -62,9 +68,13 @@ where u.id = pr.user_id
 -- ─── 5. RLS on profiles ──────────────────────────────────────────────────────
 alter table public.profiles enable row level security;
 
+-- Users read only their own profile row. Other users' display names reach the
+-- app through get_leaderboard() / get_public_profile(), which never return
+-- user ids. (Earlier versions let any signed-in user read every row.)
 drop policy if exists "profiles_select_authenticated" on public.profiles;
-create policy "profiles_select_authenticated" on public.profiles
-  for select using (auth.role() = 'authenticated');
+drop policy if exists "profiles_select_own" on public.profiles;
+create policy "profiles_select_own" on public.profiles
+  for select using (auth.uid() = user_id);
 
 drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles
@@ -72,7 +82,8 @@ create policy "profiles_update_own" on public.profiles
 
 -- ─── 6. Leaderboard RPC function ─────────────────────────────────────────────
 -- SECURITY DEFINER bypasses per-row RLS to aggregate across all users.
--- Only aggregated stats are returned — no problem rows and no user ids; the
+-- Only aggregated stats are returned — no problem rows and no user ids; each
+-- row carries the profile's public_id (for profile links), its rank, and the
 -- caller's own row is flagged with is_current_user.
 --
 -- Each problems row is one problem on one day. Solving the same problem on
@@ -86,6 +97,8 @@ create function public.get_leaderboard(
   date_to   timestamptz default null
 )
 returns table (
+  rank              bigint,
+  public_id         uuid,
   display_name      text,
   is_current_user   boolean,
   total_submissions bigint,
@@ -121,6 +134,7 @@ as $$
   per_user as (
     select
       pp.user_id,
+      pr.public_id,
       pr.display_name,
       coalesce(sum(pp.submissions), 0)::bigint                          as total_submissions,
       coalesce(sum(pp.accepted_submissions), 0)::bigint                 as accepted_submissions,
@@ -130,24 +144,122 @@ as $$
       count(*) filter (where pp.solved and pp.difficulty = 'hard')      as hard_solved
     from per_problem pp
     join public.profiles pr on pr.user_id = pp.user_id
-    group by pp.user_id, pr.display_name
+    group by pp.user_id, pr.public_id, pr.display_name
+  ),
+  scored as (
+    select
+      u.*,
+      coalesce(round(u.accepted_submissions::numeric / nullif(u.total_submissions, 0) * 100, 1), 0)
+                                                                        as accuracy,
+      (u.easy_solved * 1 + u.medium_solved * 3 + u.hard_solved * 5)     as points
+    from per_user u
   )
   select
-    u.display_name,
-    u.user_id = auth.uid()                                              as is_current_user,
-    u.total_submissions,
-    u.total_solved,
-    u.easy_solved,
-    u.medium_solved,
-    u.hard_solved,
-    coalesce(round(u.accepted_submissions::numeric / nullif(u.total_submissions, 0) * 100, 1), 0)
-                                                                        as accuracy,
-    (u.easy_solved * 1 + u.medium_solved * 3 + u.hard_solved * 5)       as points
-  from per_user u
-  order by points desc, total_solved desc, accuracy desc, display_name;
+    row_number() over (
+      order by s.points desc, s.total_solved desc, s.accuracy desc, s.display_name, s.public_id
+    )                                                                   as rank,
+    s.public_id,
+    s.display_name,
+    s.user_id = auth.uid()                                              as is_current_user,
+    s.total_submissions,
+    s.total_solved,
+    s.easy_solved,
+    s.medium_solved,
+    s.hard_solved,
+    s.accuracy,
+    s.points
+  from scored s
+  order by rank;
 $$;
 
 -- Only signed-in users may call it. Supabase grants EXECUTE on new functions
 -- to the anon role by default, so revoke that explicitly.
 revoke all on function public.get_leaderboard(timestamptz, timestamptz) from public, anon;
 grant execute on function public.get_leaderboard(timestamptz, timestamptz) to authenticated;
+
+-- ─── 7. Public profile RPC ───────────────────────────────────────────────────
+-- What other signed-in users see on /profile/<public_id>. Returns null when
+-- the profile doesn't exist. Built from the same leaderboard figures (all
+-- time), plus:
+--   activity — accepted solves per day for the last year (the solver's local
+--              day, taken from session_id; older rows fall back to the UTC date)
+--   topics   — top 8 tags by distinct problems solved
+--   recent   — the 10 most recently solved distinct problems
+-- Never returned: user ids, problem rows, time spent, failed attempts.
+drop function if exists public.get_public_profile(uuid);
+create function public.get_public_profile(profile_id uuid)
+returns jsonb
+language sql stable security definer
+set search_path = ''
+as $$
+  with target as (
+    select pr.user_id, pr.public_id, pr.display_name, u.created_at as member_since
+    from public.profiles pr
+    join auth.users u on u.id = pr.user_id
+    where pr.public_id = profile_id
+  ),
+  board as (
+    select lb.*, count(*) over () as participants
+    from public.get_leaderboard(null, null) lb
+  ),
+  solved as (
+    select
+      p.problem_name,
+      p.problem_title,
+      p.difficulty,
+      coalesce(p.tags, '{}') as tags,
+      coalesce(
+        substring(p.session_id from '^session_(\d{4}-\d{2}-\d{2})')::date,
+        (p.started_at at time zone 'UTC')::date
+      ) as day
+    from public.problems p
+    join target t on t.user_id = p.user_id
+    where p.status = 'accepted'
+  ),
+  activity as (
+    select s.day, count(*) as solved
+    from solved s
+    where s.day > current_date - 372
+    group by s.day
+  ),
+  topics as (
+    select tg.tag, count(distinct s.problem_name) as solved
+    from solved s
+    cross join lateral unnest(s.tags) as tg(tag)
+    group by tg.tag
+    order by count(distinct s.problem_name) desc, tg.tag
+    limit 8
+  ),
+  recent as (
+    select r.problem_name, r.problem_title, r.difficulty, r.day
+    from (
+      select distinct on (s.problem_name) s.problem_name, s.problem_title, s.difficulty, s.day
+      from solved s
+      where s.day is not null
+      order by s.problem_name, s.day desc
+    ) r
+    order by r.day desc, r.problem_name
+    limit 10
+  )
+  select jsonb_build_object(
+    'public_id',       t.public_id,
+    'display_name',    t.display_name,
+    'member_since',    t.member_since,
+    'is_current_user', t.user_id = auth.uid(),
+    'stats',           (select to_jsonb(b) - 'public_id' - 'display_name' - 'is_current_user'
+                        from board b where b.public_id = t.public_id),
+    'activity',        coalesce((select jsonb_agg(jsonb_build_object('day', a.day, 'solved', a.solved) order by a.day)
+                                 from activity a), '[]'::jsonb),
+    'topics',          coalesce((select jsonb_agg(jsonb_build_object('tag', tp.tag, 'solved', tp.solved) order by tp.solved desc, tp.tag)
+                                 from topics tp), '[]'::jsonb),
+    'recent',          coalesce((select jsonb_agg(jsonb_build_object(
+                                   'problem_name', r.problem_name, 'problem_title', r.problem_title,
+                                   'difficulty', r.difficulty, 'solved_on', r.day
+                                 ) order by r.day desc, r.problem_name)
+                                 from recent r), '[]'::jsonb)
+  )
+  from target t;
+$$;
+
+revoke all on function public.get_public_profile(uuid) from public, anon;
+grant execute on function public.get_public_profile(uuid) to authenticated;

@@ -6,6 +6,7 @@ import {
   problemTitle, solvedProblems,
 } from "../lib/dataProcessor.js";
 import ActivityHeatmap from "../components/charts/ActivityHeatmap.jsx";
+import DifficultyBars from "../components/charts/DifficultyBars.jsx";
 import TimeTrendChart from "../components/charts/TimeTrendChart.jsx";
 import { BentoCard, StatCard, InsightCard, DiffBadge, ErrorBanner, STATUS_META, C, LoadingSpinner } from "../components/UI.jsx";
 
@@ -58,36 +59,6 @@ function RecentSolves({ problems }) {
   );
 }
 
-// Share of your solved problems by difficulty
-function DifficultyDistribution({ problems }) {
-  const data = useMemo(() => buildDifficultyData(problems), [problems]);
-  const totalSolved = data.reduce((s, d) => s + d.count, 0);
-
-  return (
-    <BentoCard style={{ padding: 24 }}>
-      <h3 style={{ fontSize: 18, fontWeight: 700, color: "#fff", marginBottom: 24 }}>Distribution</h3>
-      <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        {data.map((d) => {
-          const pct = totalSolved ? Math.round((d.count / totalSolved) * 100) : 0;
-          return (
-            <div key={d.name}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: C.muted }}>{d.name}</span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>
-                  {d.count} <span style={{ fontSize: 11, fontWeight: 500, color: C.muted }}>({pct}%)</span>
-                </span>
-              </div>
-              <div style={{ height: 6, background: C.container, borderRadius: 9999, overflow: "hidden" }}>
-                <div style={{ height: "100%", width: `${pct}%`, background: d.color, borderRadius: 9999, boxShadow: `0 0 8px ${d.color}60`, transition: "width 0.6s ease" }} />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </BentoCard>
-  );
-}
-
 export default function DashboardPage() {
   const { problems, loading, error, refetch } = useProblems();
 
@@ -102,6 +73,7 @@ export default function DashboardPage() {
     const todayCount = accepted.filter(p => localDateKey(p.started_at) === today).length;
     return { total: solvedProblems(problems).length, avgTime, streak, insights, todayCount };
   }, [problems]);
+  const difficulty = useMemo(() => buildDifficultyData(problems), [problems]);
 
   if (loading) return <LoadingSpinner />;
 
@@ -140,7 +112,7 @@ export default function DashboardPage() {
 
         {/* Difficulty distribution */}
         <div style={{ gridColumn: "span 4" }}>
-          <DifficultyDistribution problems={problems} />
+          <DifficultyBars data={difficulty} />
         </div>
 
         {/* Time trend */}

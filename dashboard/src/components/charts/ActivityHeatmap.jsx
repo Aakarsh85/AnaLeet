@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { parseISO } from "date-fns";
-import { buildHeatmapData } from "../../lib/dataProcessor.js";
+import { buildHeatmapData, buildHeatmapDays } from "../../lib/dataProcessor.js";
 import { BentoCard, C } from "../UI.jsx";
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -14,8 +14,13 @@ function cellColor(count) {
   return "#0070FF";
 }
 
-export default function ActivityHeatmap({ problems }) {
-  const days = useMemo(() => buildHeatmapData(problems), [problems]);
+// Pass either `problems` (the signed-in user's rows) or `countsByDate`
+// (YYYY-MM-DD → accepted solves, e.g. from a public profile).
+export default function ActivityHeatmap({ problems, countsByDate }) {
+  const days = useMemo(
+    () => (countsByDate ? buildHeatmapDays(countsByDate) : buildHeatmapData(problems ?? [])),
+    [problems, countsByDate]
+  );
 
   // Build columns of 7 days each (Sunday–Saturday weeks; days start on a Sunday)
   const weeks = [];

@@ -1,11 +1,12 @@
 import React, { useState, useEffect, createContext, useContext } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { supabase } from "./lib/supabase.js";
 import Layout from "./components/Layout.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import ProblemsPage from "./pages/ProblemsPage.jsx";
 import AnalyticsPage from "./pages/AnalyticsPage.jsx";
 import LeaderboardPage from "./pages/LeaderboardPage.jsx";
+import ProfilePage from "./pages/ProfilePage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 
 // ─── Auth context ─────────────────────────────────────────────────────────────
@@ -15,6 +16,7 @@ export function useAuth() { return useContext(AuthContext); }
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const location = useLocation();
 
   useEffect(() => {
     supabase.auth.getSession()
@@ -49,12 +51,14 @@ export default function App() {
   return (
     <AuthContext.Provider value={{ user, setUser }}>
       <Routes>
-        <Route path="/login" element={!user ? <LoginPage /> : <Navigate to="/" replace />} />
-        <Route element={user ? <Layout /> : <Navigate to="/login" replace />}>
+        {/* After signing in, go back to the page that sent you to /login (e.g. a profile link) */}
+        <Route path="/login" element={!user ? <LoginPage /> : <Navigate to={location.state?.redirectTo ?? "/"} replace />} />
+        <Route element={user ? <Layout /> : <Navigate to="/login" replace state={{ redirectTo: location.pathname + location.search }} />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/problems" element={<ProblemsPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/profile/:profileId" element={<ProfilePage />} />
         </Route>
       </Routes>
     </AuthContext.Provider>

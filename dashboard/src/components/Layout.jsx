@@ -1,5 +1,5 @@
 import React from "react";
-import { Outlet, NavLink, useNavigate } from "react-router-dom";
+import { Outlet, NavLink, useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import { ProblemsProvider } from "../lib/useProblems.js";
 import { useAuth } from "../App.jsx";
@@ -39,10 +39,13 @@ const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: "dashboard" },
   { to: "/problems", label: "Problems", icon: "list_alt" },
   { to: "/analytics", label: "Analytics", icon: "leaderboard" },
-  { to: "/leaderboard", label: "Leaderboard", icon: "military_tech" },
+  // Profiles are opened from the leaderboard, so it stays highlighted there
+  { to: "/leaderboard", label: "Leaderboard", icon: "military_tech", alsoActiveFor: "/profile/" },
 ];
 
-function NavItem({ to, label, icon }) {
+function NavItem({ to, label, icon, alsoActiveFor }) {
+  const { pathname } = useLocation();
+  const alsoActive = alsoActiveFor ? pathname.startsWith(alsoActiveFor) : false;
   return (
     <NavLink
       to={to}
@@ -52,7 +55,7 @@ function NavItem({ to, label, icon }) {
         padding: "10px 16px", borderRadius: 8,
         textDecoration: "none", fontSize: 14, fontWeight: 500,
         transition: "all 0.15s",
-        ...(isActive
+        ...(isActive || alsoActive
           ? {
               background: "rgba(0,112,255,0.1)",
               color: "#0070FF",
