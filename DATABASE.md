@@ -6,7 +6,7 @@ run in the Supabase **SQL Editor** in this order:
 | Order | File | Creates |
 |---|---|---|
 | 1st | `supabase/schema.sql` | `problems`, `bookmarks`, RLS policies, constraints, `updated_at` trigger |
-| 2nd | `supabase/leaderboard.sql` | `profiles`, signup trigger, `get_leaderboard()` |
+| 2nd | `supabase/leaderboard.sql` | `profiles`, signup trigger, `get_leaderboard()`, `get_public_profile()` |
 
 **Both files are safe to re-run.** To apply changes to an existing project, run both again
 in the same order — they use `if not exists` / `drop … if exists` throughout and never
@@ -61,15 +61,29 @@ Problems flagged for retry from the Problems page. Unique on `(user_id, problem_
 | `user_id` | Primary key → `auth.users` |
 | `public_id` | Random id used in profile links (`/profile/<public_id>`); unique |
 | `display_name` | Shown on the leaderboard and profile pages; 2–32 characters |
+| `daily_goal` | Problems per day the user is aiming for; 1–50, default 3 |
+| `bio` | Optional, up to 160 characters |
+| `organization`, `location` | Optional, up to 80 / 60 characters |
+| `experience_level` | `beginner`, `intermediate` or `advanced` (optional) |
+| `goal` | `interview`, `contest`, `learning` or `fun` (optional) |
+| `preferred_language` | `cpp`, `java`, `python`, `javascript`, `typescript`, `c`, `csharp`, `go`, `kotlin`, `rust`, `swift` or `other` (optional) |
+| `leetcode_username`, `github_username` | Optional; letters, digits, `_` / `-` as each site allows |
+| `onboarded_at` | When the user saved or skipped the welcome form; `null` sends them to `/welcome` |
+| `created_at`, `updated_at` | Timestamps |
+
+The value rules are enforced by the `profiles_details_valid` check constraint, and the
+dashboard validates the same rules before saving.
 
 A row is created on signup by the `on_auth_user_created` trigger, with an anonymous
-handle like `coder-3f9a1c` (`default_display_name()`). Users change their name from the
-Leaderboard page.
+handle like `coder-3f9a1c` (`default_display_name()`). New users fill in the rest on the
+welcome page and change any of it later from **Settings** (click your name in the
+sidebar) or the Leaderboard page.
 
 > Earlier versions used the part of the email before the `@` as the display name, which
 > exposed it to every user, and let any signed-in user read every profile row (including
 > user ids). Re-running `leaderboard.sql` replaces any name that still equals the user's
-> email prefix with the anonymous handle, and restricts the table to each user's own row.
+> email prefix with the anonymous handle, restricts the table to each user's own row, and
+> marks existing users as already onboarded so they aren't sent to the welcome page.
 
 ---
 
@@ -81,7 +95,7 @@ RLS is enabled on every table.
 |---|---|
 | `problems` | Users select, insert, update and delete only their own rows |
 | `bookmarks` | Users select, insert and delete only their own rows |
-| `profiles` | Users read and update only their own row; other users' names reach the app only through the functions below |
+| `profiles` | Users read, insert and update only their own row; other users' names and details reach the app only through the functions below |
 
 ---
 
@@ -116,6 +130,7 @@ signed-in users only, and returns `null` when no profile has that id. Returns JS
 | Key | Contents |
 |---|---|
 | `public_id`, `display_name`, `is_current_user` | Identity (no user id or email) |
+| `details` | The optional profile fields: `bio`, `location`, `organization`, `leetcode_username`, `github_username`, `preferred_language`, `experience_level`, `goal` |
 | `member_since` | When the account was created |
 | `stats` | The user's all-time `get_leaderboard` row (rank, solved by difficulty, points, accuracy, submissions) plus `participants`; `null` if they haven't solved anything |
 | `activity` | `[{ day, solved }]` — accepted solves per day for the last year, by the solver's local day |

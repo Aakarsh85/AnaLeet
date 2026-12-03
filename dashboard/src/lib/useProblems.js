@@ -2,7 +2,7 @@ import { createContext, createElement, useCallback, useContext, useEffect, useRe
 import { useAuth } from "../App.jsx";
 import { fetchProblems, isAttemptedRow } from "./dataProcessor.js";
 
-const ProblemsContext = createContext(null);
+export const ProblemsContext = createContext(null);
 
 // When the tab becomes visible again, refetch if the data is older than this,
 // so solves synced by the extension in the meantime show up without a reload.

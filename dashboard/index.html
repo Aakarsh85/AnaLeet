@@ -1,17 +1,107 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LeetFlow — Performance Analytics</title>
+    <title>LeetFlow — LeetCode Performance Analytics</title>
+    <meta name="description" content="LeetFlow tracks your LeetCode practice automatically and turns it into analytics: streaks, solve times, topic strengths, a leaderboard and public profiles." />
+    <meta name="theme-color" content="#131315" />
+
+    <!-- Logo in the browser tab, bookmarks and home screens -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Link previews (WhatsApp, Discord, X, LinkedIn …) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LeetFlow" />
+    <meta property="og:title" content="LeetFlow — LeetCode Performance Analytics" />
+    <meta property="og:description" content="Solve on LeetCode as usual. LeetFlow tracks it automatically and shows you where to improve." />
+    <meta property="og:image" content="https://ana-leet.vercel.app/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+
+    <!-- Apply the saved theme before anything is drawn (no flash of the wrong theme) -->
+    <script>
+      try {
+        var saved = localStorage.getItem("lf_theme");
+        if (saved === "light" || saved === "dark") document.documentElement.setAttribute("data-theme", saved);
+      } catch (e) {}
+    </script>
+
     <style>
+      /* Theme colours. Components use these through the C tokens in src/components/UI.jsx;
+         brand colours (blue, easy/medium/hard) are the same in both themes. */
+      :root, :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #131315;
+        --surface: rgba(18, 18, 23, 0.8);
+        --surface-2: #201f21;
+        --surface-3: #2a2a2c;
+        --elevated: #1c1b1d;
+        --input: #0e0e10;
+        --border: #23232E;
+        --border-strong: #424655;
+        --track: #353437;
+        --text: #e5e1e4;
+        --heading: #ffffff;
+        --muted: #8c90a1;
+        --subtle: #6b7280;
+        --blue-dim: #b0c6ff;
+        --secondary: #bec6dd;
+        --row-head: rgba(42, 42, 44, 0.5);
+        --row-hover: rgba(42, 42, 44, 0.4);
+        --row-foot: rgba(42, 42, 44, 0.2);
+        --card-shadow: inset 1px 1px 0 0 rgba(255, 255, 255, 0.05);
+        --sidebar: rgba(18, 18, 23, 0.8);
+        --heat-0: #201f21;
+        --error-bg: rgba(147, 0, 10, 0.2);
+        --error-border: rgba(147, 0, 10, 0.4);
+        --error-text: #ffb4ab;
+        --info-bg: rgba(0, 45, 111, 0.2);
+        --info-border: rgba(0, 45, 111, 0.35);
+        --info-text: #b0c6ff;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #f5f6fa;
+        --surface: #ffffff;
+        --surface-2: #f3f4f8;
+        --surface-3: #e9ecf3;
+        --elevated: #ffffff;
+        --input: #ffffff;
+        --border: #e3e6ee;
+        --border-strong: #c3c9d6;
+        --track: #e6e9f0;
+        --text: #2a2f3d;
+        --heading: #11141f;
+        --muted: #5d6475;
+        --subtle: #7b8293;
+        --blue-dim: #2f62d6;
+        --secondary: #6b7a99;
+        --row-head: #f6f7fb;
+        --row-hover: rgba(17, 20, 31, 0.04);
+        --row-foot: #fafbfd;
+        --card-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.04);
+        --sidebar: rgba(255, 255, 255, 0.92);
+        --heat-0: #ebedf2;
+        --error-bg: #fdecec;
+        --error-border: #f5c2c0;
+        --error-text: #b42318;
+        --info-bg: #eaf1ff;
+        --info-border: #c7d8ff;
+        --info-text: #1d4ed8;
+      }
       * { box-sizing: border-box; margin: 0; padding: 0; }
-      body { font-family: 'Inter', sans-serif; background: #131315; color: #e5e1e4; }
+      body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); transition: background 0.2s, color 0.2s; }
       .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; user-select: none; }
+      a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, tr:focus-visible {
+        outline: 2px solid #0070FF; outline-offset: 2px;
+      }
     </style>
   </head>
   <body>

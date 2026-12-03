@@ -212,26 +212,31 @@ export function buildTimeTrendData(problems, windowSize = 7) {
 }
 
 /** Topic-wise analysis */
+/**
+ * Every topic with: total rows, accepted rows, success rate (%), and average
+ * minutes per accepted solve. Most practiced first.
+ */
 export function buildTopicData(problems) {
   const topicMap = {};
   for (const p of problems) {
     const tags = Array.isArray(p.tags) ? p.tags : [];
     for (const tag of tags) {
-      if (!topicMap[tag]) topicMap[tag] = { tag, total: 0, accepted: 0, totalTime: 0 };
+      if (!topicMap[tag]) topicMap[tag] = { tag, total: 0, accepted: 0, acceptedTime: 0 };
       topicMap[tag].total++;
-      if (p.status === "accepted") topicMap[tag].accepted++;
-      topicMap[tag].totalTime += p.time_taken ?? 0;
+      if (p.status === "accepted") {
+        topicMap[tag].accepted++;
+        topicMap[tag].acceptedTime += p.time_taken ?? 0;
+      }
     }
   }
   return Object.values(topicMap)
-    .filter((t) => t.total >= 1)
     .map((t) => ({
       ...t,
       successRate: t.total > 0 ? Math.round((t.accepted / t.total) * 100) : 0,
-      avgTime: t.accepted > 0 ? Math.round(t.totalTime / t.accepted / 60) : 0,
+      // time of accepted solves only, so failed attempts don't inflate it
+      avgTime: t.accepted > 0 ? Math.round(t.acceptedTime / t.accepted / 60) : 0,
     }))
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 12);
+    .sort((a, b) => b.total - a.total || a.tag.localeCompare(b.tag));
 }
 
 /** Attempts efficiency: submissions it took to solve each accepted problem */
@@ -431,11 +436,16 @@ export function buildDifficultyProgressionData(problems) {
   return recentWeeks(weekMap);
 }
 
-/** Top N slowest accepted problems */
+/** Top N slowest accepted problems, each problem once (at its slowest solve) */
 export function buildSlowestProblems(problems, limit = 8) {
   const solveAttempts = attemptsToSolve(problems);
-  return problems
-    .filter(p => p.status === "accepted" && (p.time_taken || 0) > 0)
+  const slowest = new Map();
+  for (const p of problems) {
+    if (p.status !== "accepted" || !((p.time_taken || 0) > 0)) continue;
+    const best = slowest.get(p.problem_name);
+    if (!best || p.time_taken > best.time_taken) slowest.set(p.problem_name, p);
+  }
+  return [...slowest.values()]
     .sort((a, b) => b.time_taken - a.time_taken)
     .slice(0, limit)
     .map(p => ({
@@ -444,6 +454,147 @@ export function buildSlowestProblems(problems, limit = 8) {
       mins:       Math.floor(p.time_taken / 60),
       secs:       (p.time_taken % 60).toString().padStart(2, "0"),
       attempts:   solveAttempts.get(p) ?? 1,
+    }));
+}
+
+// ─── Practice summary and records ─────────────────────────────────────────────
+
+/** Headline numbers for a set of problem rows. */
+export function buildPracticeSummary(problems) {
+  const solveAttempts = [...attemptsToSolve(problems).values()];
+  const acceptedRows = problems.filter((p) => p.status === "accepted").length;
+  const submissions = problems.reduce(
+    (sum, p) => sum + (p.status === "accepted" ? Math.max(1, p.attempts ?? 0) : p.attempts ?? 0), 0
+  );
+  return {
+    timeSeconds: problems.reduce((sum, p) => sum + (p.time_taken ?? 0), 0),
+    attempted: new Set(problems.map((p) => p.problem_name)).size,
+    solved: solvedProblems(problems).length,
+    submissions,
+    acceptance: submissions ? Math.round((acceptedRows / submissions) * 100) : 0,
+    avgAttemptsToSolve: solveAttempts.length
+      ? Math.round((solveAttempts.reduce((a, b) => a + b, 0) / solveAttempts.length) * 10) / 10
+      : 0,
+    activeDays: new Set(problems.map((p) => localDateKey(p.started_at)).filter(Boolean)).size,
+  };
+}
+
+/** "2h 15m", "45m", "0m" */
+export function formatDuration(seconds) {
+  const minutes = Math.round((seconds ?? 0) / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Problems attempted and solved per weekday (local time), Monday first. */
+export function buildWeekdayData(problems) {
+  const days = WEEKDAYS.map((day) => ({ day, attempted: 0, solved: 0 }));
+  for (const p of problems) {
+    if (!p.started_at) continue;
+    const index = (new Date(p.started_at).getDay() + 6) % 7; // Monday = 0
+    days[index].attempted++;
+    if (p.status === "accepted") days[index].solved++;
+  }
+  return days;
+}
+
+// Common interview pacing targets, in minutes
+export const DIFFICULTY_TARGETS = { easy: 15, medium: 30, hard: 45 };
+
+function median(sorted) {
+  if (!sorted.length) return 0;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** Median / average / fastest minutes per accepted solve, by difficulty, with a target. */
+export function buildDifficultyTimeStats(problems) {
+  return ["easy", "medium", "hard"].map((difficulty) => {
+    const minutes = problems
+      .filter((p) => p.status === "accepted" && (p.difficulty || "").toLowerCase() === difficulty && (p.time_taken ?? 0) > 0)
+      .map((p) => p.time_taken / 60)
+      .sort((a, b) => a - b);
+    return {
+      difficulty,
+      name: difficulty[0].toUpperCase() + difficulty.slice(1),
+      count: minutes.length,
+      median: Math.round(median(minutes)),
+      average: minutes.length ? Math.round(minutes.reduce((a, b) => a + b, 0) / minutes.length) : 0,
+      fastest: minutes.length ? Math.max(1, Math.round(minutes[0])) : 0,
+      target: DIFFICULTY_TARGETS[difficulty],
+    };
+  });
+}
+
+/** Longest run of consecutive days in a list of YYYY-MM-DD dates. */
+export function longestStreak(days) {
+  const sorted = [...new Set(days)].sort();
+  let best = 0;
+  let run = 0;
+  let previous = null;
+  for (const day of sorted) {
+    run = previous && differenceInCalendarDays(parseISO(day), parseISO(previous)) === 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+    previous = day;
+  }
+  return best;
+}
+
+/** Personal bests: longest streak, best day, fastest solve per difficulty. */
+export function buildPersonalRecords(problems) {
+  const accepted = problems.filter((p) => p.status === "accepted");
+  const days = accepted.map((p) => localDateKey(p.started_at)).filter(Boolean);
+
+  const perDay = {};
+  for (const day of days) perDay[day] = (perDay[day] || 0) + 1;
+  const bestDay = Object.entries(perDay).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1))[0];
+
+  const fastest = {};
+  for (const difficulty of ["easy", "medium", "hard"]) {
+    const best = accepted
+      .filter((p) => (p.difficulty || "").toLowerCase() === difficulty && (p.time_taken ?? 0) > 0)
+      .sort((a, b) => a.time_taken - b.time_taken)[0];
+    fastest[difficulty] = best ? { name: problemTitle(best), seconds: best.time_taken } : null;
+  }
+
+  return {
+    longestStreak: longestStreak(days),
+    bestDay: bestDay ? { date: bestDay[0], solved: bestDay[1] } : null,
+    fastest,
+    totalSolved: solvedProblems(problems).length,
+  };
+}
+
+/**
+ * Problems attempted but never accepted, most recently tried first — a list
+ * worth retrying.
+ */
+export function buildRetryList(problems, limit = 8) {
+  const byProblem = new Map();
+  for (const p of problems) {
+    const entry = byProblem.get(p.problem_name) ?? { row: p, solved: false, attempts: 0, seconds: 0, lastTried: null };
+    entry.solved ||= p.status === "accepted";
+    entry.attempts += p.attempts ?? 0;
+    entry.seconds += p.time_taken ?? 0;
+    const day = localDateKey(p.started_at);
+    if (day && (!entry.lastTried || day > entry.lastTried)) { entry.lastTried = day; entry.row = p; }
+    byProblem.set(p.problem_name, entry);
+  }
+  return [...byProblem.values()]
+    .filter((e) => !e.solved)
+    .sort((a, b) => (b.lastTried ?? "").localeCompare(a.lastTried ?? ""))
+    .slice(0, limit)
+    .map((e) => ({
+      name: e.row.problem_name,
+      title: problemTitle(e.row),
+      url: problemUrl(e.row),
+      difficulty: e.row.difficulty,
+      attempts: e.attempts,
+      seconds: e.seconds,
+      lastTried: e.lastTried,
     }));
 }
 

@@ -10,17 +10,17 @@ const PRESETS = [
 
 export default function DateRangeFilter({ active, onChange }) {
   return (
-    <div style={{ display: "flex", gap: 4 }}>
+    <div role="group" aria-label="Date range" style={{ display: "flex", gap: 4, background: C.container, padding: 4, borderRadius: 8, border: `1px solid ${C.border}` }}>
       {PRESETS.map(({ label, days }) => (
         <button
           key={label}
           onClick={() => onChange(days)}
+          aria-pressed={active === days}
           style={{
-            padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600,
-            cursor: "pointer", border: "1px solid", transition: "all 0.15s",
-            background: active === days ? "rgba(0,112,255,0.15)" : "transparent",
-            color: active === days ? C.blue : C.muted,
-            borderColor: active === days ? "rgba(0,112,255,0.3)" : "#23232E",
+            padding: "6px 14px", borderRadius: 6, fontSize: 12, fontWeight: 600,
+            cursor: "pointer", border: "none", transition: "all 0.15s",
+            background: active === days ? C.blue : "transparent",
+            color: active === days ? "#fff" : C.muted,
           }}
         >
           {label}

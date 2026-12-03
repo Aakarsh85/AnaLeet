@@ -22,9 +22,53 @@ alter table public.profiles drop constraint if exists profiles_display_name_leng
 alter table public.profiles add constraint profiles_display_name_length
   check (char_length(btrim(display_name)) between 2 and 32) not valid;
 
+-- Profile details, filled in on the welcome page after signing up and
+-- editable later in Profile settings. All optional.
+alter table public.profiles add column if not exists bio                text;
+alter table public.profiles add column if not exists location           text;
+alter table public.profiles add column if not exists organization       text;
+alter table public.profiles add column if not exists leetcode_username  text;
+alter table public.profiles add column if not exists github_username    text;
+alter table public.profiles add column if not exists preferred_language text;
+alter table public.profiles add column if not exists experience_level   text;
+alter table public.profiles add column if not exists goal               text;
+alter table public.profiles add column if not exists daily_goal         integer not null default 3;
+alter table public.profiles add column if not exists updated_at         timestamptz default now();
+
+alter table public.profiles drop constraint if exists profiles_details_valid;
+alter table public.profiles add constraint profiles_details_valid check (
+  (bio is null or char_length(bio) <= 160) and
+  (location is null or char_length(location) <= 60) and
+  (organization is null or char_length(organization) <= 80) and
+  (leetcode_username is null or leetcode_username ~ '^[A-Za-z0-9_-]{1,40}$') and
+  (github_username is null or github_username ~ '^[A-Za-z0-9-]{1,39}$') and
+  (preferred_language is null or preferred_language in
+    ('cpp','java','python','javascript','typescript','c','csharp','go','kotlin','rust','swift','other')) and
+  (experience_level is null or experience_level in ('beginner','intermediate','advanced')) and
+  (goal is null or goal in ('interview','contest','learning','fun')) and
+  daily_goal between 1 and 50
+);
+
+-- onboarded_at: set once the user has been through the welcome page. Users
+-- who signed up before it existed are marked as onboarded (only when the
+-- column is first added), so only new sign-ups are asked for details.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'profiles' and column_name = 'onboarded_at'
+  ) then
+    alter table public.profiles add column onboarded_at timestamptz;
+    update public.profiles set onboarded_at = coalesce(created_at, now());
+  end if;
+end;
+$$;
+
 -- ─── 2. Default display name ─────────────────────────────────────────────────
--- An anonymous handle such as "coder-3f9a1c". Names used to be the part of
--- the email before the "@", which exposed that to every other user.
+-- An anonymous handle such as "coder-3f9a1c" (users can change it). Names are
+-- never based on the email address, so no part of it is shown to other users.
+-- (A short-lived version took the email as a second argument; drop that one.)
+drop function if exists public.default_display_name(uuid, text);
 create or replace function public.default_display_name(uid uuid)
 returns text language sql immutable
 set search_path = ''
@@ -45,25 +89,43 @@ begin
 end;
 $$;
 
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
-  after insert on auth.users
-  for each row execute function public.handle_new_user();
+-- Create the trigger only if it's missing. It is never dropped and recreated:
+-- Supabase lets the SQL Editor create triggers on auth.users but not drop
+-- them ("must be owner of relation users"), and an existing trigger already
+-- runs the function replaced above.
+do $$
+begin
+  if not exists (
+    select 1 from pg_trigger
+    where tgname = 'on_auth_user_created'
+      and tgrelid = 'auth.users'::regclass
+      and not tgisinternal
+  ) then
+    create trigger on_auth_user_created
+      after insert on auth.users
+      for each row execute function public.handle_new_user();
+  end if;
+end;
+$$;
 
 -- ─── 4. Backfill and anonymise existing profiles ─────────────────────────────
--- Give users who signed up before this script a profile row.
-insert into public.profiles (user_id, display_name)
-select id, public.default_display_name(id)
+-- Give users who signed up before this script a profile row (as onboarded).
+insert into public.profiles (user_id, display_name, onboarded_at)
+select id, public.default_display_name(id), now()
 from auth.users
 on conflict (user_id) do nothing;
 
--- Replace names that are still the email prefix with the anonymous handle.
--- Users can pick a new name on the Leaderboard page.
+-- Replace names that are still the email prefix (whole, or cut to the 32
+-- character limit) with the anonymous handle. Names users picked themselves
+-- are left alone; anyone can choose a new name in Settings.
 update public.profiles pr
 set display_name = public.default_display_name(pr.user_id)
 from auth.users u
 where u.id = pr.user_id
-  and pr.display_name = split_part(u.email, '@', 1);
+  and pr.display_name in (
+    split_part(u.email, '@', 1),
+    btrim(left(split_part(u.email, '@', 1), 32))
+  );
 
 -- ─── 5. RLS on profiles ──────────────────────────────────────────────────────
 alter table public.profiles enable row level security;
@@ -79,6 +141,11 @@ create policy "profiles_select_own" on public.profiles
 drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles
   for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Lets the welcome page create the row if the signup trigger didn't.
+drop policy if exists "profiles_insert_own" on public.profiles;
+create policy "profiles_insert_own" on public.profiles
+  for insert with check (auth.uid() = user_id);
 
 -- ─── 6. Leaderboard RPC function ─────────────────────────────────────────────
 -- SECURITY DEFINER bypasses per-row RLS to aggregate across all users.
@@ -197,7 +264,9 @@ language sql stable security definer
 set search_path = ''
 as $$
   with target as (
-    select pr.user_id, pr.public_id, pr.display_name, u.created_at as member_since
+    select pr.user_id, pr.public_id, pr.display_name, u.created_at as member_since,
+           pr.bio, pr.location, pr.organization, pr.leetcode_username, pr.github_username,
+           pr.preferred_language, pr.experience_level, pr.goal
     from public.profiles pr
     join auth.users u on u.id = pr.user_id
     where pr.public_id = profile_id
@@ -250,6 +319,12 @@ as $$
     'display_name',    t.display_name,
     'member_since',    t.member_since,
     'is_current_user', t.user_id = auth.uid(),
+    'details',         jsonb_build_object(
+                         'bio', t.bio, 'location', t.location, 'organization', t.organization,
+                         'leetcode_username', t.leetcode_username, 'github_username', t.github_username,
+                         'preferred_language', t.preferred_language,
+                         'experience_level', t.experience_level, 'goal', t.goal
+                       ),
     'stats',           (select to_jsonb(b) - 'public_id' - 'display_name' - 'is_current_user'
                         from board b where b.public_id = t.public_id),
     'activity',        coalesce((select jsonb_agg(jsonb_build_object('day', a.day, 'solved', a.solved) order by a.day)

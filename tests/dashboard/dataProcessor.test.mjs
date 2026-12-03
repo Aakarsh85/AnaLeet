@@ -16,6 +16,8 @@ const {
   problemTitle, solvedProblems, buildDifficultyData, problemsToCsv, generateInsights,
   buildHeatmapDays, streakFromDays, difficultyBreakdown,
   isAttemptedRow, attemptsToSolve, buildEfficiencyData, buildSlowestProblems,
+  buildTopicData, buildPracticeSummary, buildWeekdayData, buildDifficultyTimeStats, longestStreak,
+  buildPersonalRecords, buildRetryList, formatDuration,
 } = dp;
 
 // Local-time fixture helpers
@@ -160,6 +162,83 @@ test("attempts to solve include earlier days' submissions for the same problem",
   assert.equal(solve.has(monday), false);
   assert.deepEqual(buildEfficiencyData(rows).map((b) => b.value), [2, 0, 1, 0]);
   assert.equal(buildSlowestProblems(rows)[0].attempts, 4);
+  // Each problem appears once, at its slowest solve.
+  assert.deepEqual(buildSlowestProblems(rows).map((p) => [p.mins, p.attempts]), [[10, 4], [0, 1]]);
+});
+
+// ─── Analytics additions ──────────────────────────────────────────────────────
+const sample = [
+  acc(at(2026, 11, 25, 10), { problem_name: "two-sum", difficulty: "easy", time_taken: 600, attempts: 1, tags: ["array", "hash table"] }),
+  acc(at(2026, 11, 24, 21), { problem_name: "lru-cache", difficulty: "medium", time_taken: 2400, attempts: 3, tags: ["hash table", "design"] }),
+  { problem_name: "n-queens", status: "failed", difficulty: "hard", time_taken: 1800, attempts: 2, started_at: at(2026, 11, 23, 9), tags: ["backtracking"] },
+  acc(at(2026, 11, 23, 10), { problem_name: "valid-parentheses", difficulty: "easy", time_taken: 300, attempts: 1, tags: ["stack"] }),
+  acc(at(2026, 11, 20, 10), { problem_name: "word-ladder", difficulty: "hard", time_taken: 3600, attempts: 1, tags: ["bfs"] }),
+];
+
+test("topic average time counts accepted solves only", () => {
+  const rows = [
+    acc(at(2026, 11, 25), { tags: ["dp"], time_taken: 600 }),
+    { status: "failed", problem_name: "x", tags: ["dp"], time_taken: 6000, started_at: at(2026, 11, 25) },
+  ];
+  const [dp_] = buildTopicData(rows);
+  assert.deepEqual([dp_.total, dp_.accepted, dp_.successRate, dp_.avgTime], [2, 1, 50, 10]); // not (600+6000)/1
+  assert.equal(buildTopicData(sample).length, 6, "every topic is returned, not just the top 12");
+});
+
+test("practice summary", () => {
+  const s = buildPracticeSummary(sample);
+  assert.equal(s.timeSeconds, 8700);
+  assert.equal(s.attempted, 5);
+  assert.equal(s.solved, 4);
+  assert.equal(s.submissions, 8);
+  assert.equal(s.acceptance, 50);           // 4 accepted submissions / 8 submissions
+  assert.equal(s.avgAttemptsToSolve, 1.5);  // (1 + 3 + 1 + 1) / 4
+  assert.equal(s.activeDays, 4);
+  assert.equal(formatDuration(8700), "2h 25m");
+  assert.equal(formatDuration(59), "1m");
+});
+
+test("weekday breakdown is Monday-first and local", () => {
+  const days = buildWeekdayData(sample);
+  assert.deepEqual(days.map((d) => d.day), ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+  // Nov 23 2026 is a Monday, Nov 24 Tuesday, Nov 25 Wednesday, Nov 20 Friday
+  assert.deepEqual(days.map((d) => [d.attempted, d.solved]), [[2, 1], [1, 1], [1, 1], [0, 0], [1, 1], [0, 0], [0, 0]]);
+});
+
+test("solve time by difficulty: median, average, fastest and target", () => {
+  const [easy, medium, hard] = buildDifficultyTimeStats(sample);
+  assert.deepEqual([easy.count, easy.median, easy.average, easy.fastest, easy.target], [2, 8, 8, 5, 15]);
+  assert.deepEqual([medium.count, medium.median, medium.target], [1, 40, 30]);
+  assert.deepEqual([hard.count, hard.median], [1, 60]); // the failed hard attempt doesn't count
+});
+
+test("longest streak over any period", () => {
+  assert.equal(longestStreak(["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-25"]), 3);
+  assert.equal(longestStreak(["2026-02-28", "2026-03-01"]), 2);   // across a month boundary
+  assert.equal(longestStreak([]), 0);
+});
+
+test("personal records", () => {
+  const r = buildPersonalRecords(sample);
+  assert.equal(r.longestStreak, 3);
+  assert.deepEqual(r.bestDay, { date: "2026-11-25", solved: 1 }); // ties: most recent day
+  assert.deepEqual(r.fastest.easy, { name: "Valid Parentheses", seconds: 300 });
+  assert.equal(r.fastest.hard.name, "Word Ladder");
+  assert.equal(r.totalSolved, 4);
+});
+
+test("retry list: attempted but never solved, most recent first", () => {
+  const rows = [
+    ...sample,
+    { problem_name: "n-queens", status: "failed", difficulty: "hard", time_taken: 600, attempts: 1, started_at: at(2026, 11, 25, 8) },
+    { problem_name: "trapping-rain-water", status: "in_progress", difficulty: "hard", time_taken: 900, attempts: 0, code_edited: true, started_at: at(2026, 11, 24, 8) },
+    // solved later: not a retry candidate
+    { problem_name: "two-sum", status: "failed", attempts: 2, started_at: at(2026, 11, 19) },
+  ];
+  const list = buildRetryList(rows);
+  assert.deepEqual(list.map((p) => p.name), ["n-queens", "trapping-rain-water"]);
+  assert.deepEqual([list[0].attempts, list[0].seconds, list[0].lastTried], [3, 2400, "2026-11-25"]);
+  assert.equal(list[0].url, "https://leetcode.com/problems/n-queens/");
 });
 
 test("CSV export escapes quotes, commas and spreadsheet formulas", () => {

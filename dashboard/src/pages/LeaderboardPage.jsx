@@ -5,7 +5,7 @@ import { calcStreak } from "../lib/dataProcessor.js";
 import { fetchLeaderboard, profilePath } from "../lib/profiles.js";
 import { useProblems } from "../lib/useProblems.js";
 import DisplayNameEditor from "../components/DisplayNameEditor.jsx";
-import { Avatar, BentoCard, ErrorBanner, RANK_ACCENT, C, LoadingSpinner } from "../components/UI.jsx";
+import { Avatar, BentoCard, ErrorBanner, PageHeader, RANK_ACCENT, C, LoadingSpinner, usePageTitle } from "../components/UI.jsx";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 // `key` is kept in the URL (?range=week) so returning from a profile page
@@ -67,7 +67,7 @@ function PodiumCard({ entry, rank, link }) {
 
       {/* Name + solved */}
       <div style={{ textAlign: "center" }}>
-        <p style={{ fontSize: isFirst ? 16 : 14, fontWeight: 700, color: isCurrentUser ? C.blue : "#fff", marginBottom: 2 }}>
+        <p style={{ fontSize: isFirst ? 16 : 14, fontWeight: 700, color: isCurrentUser ? C.blue : C.heading, marginBottom: 2 }}>
           {entry.display_name}
           {isCurrentUser && <span style={{ fontSize: 10, color: C.blue, marginLeft: 6 }}>YOU</span>}
         </p>
@@ -132,7 +132,7 @@ function AccuracyCell({ value }) {
   const color = value >= 80 ? C.easy : value >= 60 ? C.medium : C.hard;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-      <div style={{ width: 64, height: 4, background: C.container, borderRadius: 9999, overflow: "hidden" }}>
+      <div style={{ width: 64, height: 4, background: C.track, borderRadius: 9999, overflow: "hidden" }}>
         <div style={{ height: "100%", width: `${value}%`, background: color, borderRadius: 9999 }} />
       </div>
       <span style={{ fontSize: 12, color: C.muted, fontFamily: "monospace" }}>{value}%</span>
@@ -144,7 +144,7 @@ function Row({ entry, rank, link }) {
   const navigate = useNavigate();
   const [hover, setHover] = useState(false);
   const isCurrentUser = entry.is_current_user;
-  const nameColor = isCurrentUser || (link && hover) ? C.blue : "#fff";
+  const nameColor = isCurrentUser || (link && hover) ? C.blue : C.heading;
 
   // The whole row is clickable with the mouse; keyboard users reach the
   // profile through the name, which is a real link.
@@ -165,8 +165,8 @@ function Row({ entry, rank, link }) {
       onClick={openProfile}
       title={link ? `View ${entry.display_name}'s profile` : undefined}
       style={{
-        borderBottom: "1px solid #23232E",
-        background: hover ? "rgba(42,42,44,0.45)" : isCurrentUser ? "rgba(0,112,255,0.06)" : "transparent",
+        borderBottom: `1px solid ${C.border}`,
+        background: hover ? C.rowHover : isCurrentUser ? "rgba(0,112,255,0.06)" : "transparent",
         transition: "background 0.1s",
         cursor: link ? "pointer" : "default",
       }}
@@ -181,9 +181,10 @@ function Row({ entry, rank, link }) {
           <Avatar
             name={entry.display_name}
             size={32}
-            accent={isCurrentUser ? C.blue : C.muted}
+            accent={isCurrentUser ? C.blue : C.gray}
             background={isCurrentUser ? "rgba(0,112,255,0.15)" : C.container}
-            borderColor={isCurrentUser ? "rgba(0,112,255,0.3)" : "#23232E"}
+            borderColor={isCurrentUser ? "rgba(0,112,255,0.3)" : C.border}
+            color={isCurrentUser ? C.blue : C.muted}
           />
           {link
             ? <Link to={link.to} state={link.state} style={{ textDecoration: "none" }}
@@ -191,7 +192,7 @@ function Row({ entry, rank, link }) {
             : name}
         </div>
       </td>
-      <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 600, color: "#fff" }}>{entry.total_solved}</td>
+      <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 600, color: C.heading }}>{entry.total_solved}</td>
       <td style={{ padding: "14px 16px", fontSize: 13, color: C.muted }}>{entry.total_submissions}</td>
       <td style={{ padding: "14px 16px" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
@@ -201,7 +202,7 @@ function Row({ entry, rank, link }) {
         </div>
       </td>
       <td style={{ padding: "14px 16px" }}><AccuracyCell value={Number(entry.accuracy)} /></td>
-      <td style={{ padding: "14px 16px", fontSize: 14, fontWeight: 800, color: isCurrentUser ? C.blue : "#fff" }}>
+      <td style={{ padding: "14px 16px", fontSize: 14, fontWeight: 800, color: isCurrentUser ? C.blue : C.heading }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           {Number(entry.points).toLocaleString()}
           {link && (
@@ -227,8 +228,8 @@ export function RankingsTable({ entries }) {
 
   return (
     <BentoCard style={{ overflow: "hidden", marginBottom: 24 }}>
-      <div style={{ padding: "16px 20px", borderBottom: "1px solid #23232E", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h3 style={{ fontSize: 16, fontWeight: 700, color: "#fff" }}>Global Rankings</h3>
+      <div style={{ padding: "16px 20px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h3 style={{ fontSize: 16, fontWeight: 700, color: C.heading }}>Global Rankings</h3>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span className="material-symbols-outlined" style={{ fontSize: 16, color: C.muted }}>group</span>
           <span style={{ fontSize: 12, color: C.muted }}>{entries.length} participants · click anyone to view their profile</span>
@@ -237,7 +238,7 @@ export function RankingsTable({ entries }) {
 
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
-          <tr style={{ background: "rgba(42,42,44,0.5)", borderBottom: "1px solid #23232E" }}>
+          <tr style={{ background: C.rowHead, borderBottom: `1px solid ${C.border}` }}>
             {["Rank", "User", "Solved", "Submissions", "Breakdown", "Accuracy", "Points"].map((h) => (
               <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: C.subtle, whiteSpace: "nowrap" }}>
                 {h}
@@ -261,7 +262,7 @@ export function RankingsTable({ entries }) {
           {showStickyRow && (
             <>
               <tr>
-                <td colSpan={7} style={{ padding: "4px 16px", background: "rgba(42,42,44,0.2)" }}>
+                <td colSpan={7} style={{ padding: "4px 16px", background: C.rowFoot }}>
                   <span style={{ fontSize: 10, color: C.subtle }}>· · ·</span>
                 </td>
               </tr>
@@ -276,6 +277,7 @@ export function RankingsTable({ entries }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function LeaderboardPage() {
+  usePageTitle("Leaderboard");
   const { user }                        = useAuth();
   const { problems: myProblems }        = useProblems();
   const linkFor                         = useProfileLink();
@@ -321,15 +323,9 @@ export default function LeaderboardPage() {
   return (
     <div style={{ maxWidth: 1440, margin: "0 auto" }}>
 
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", marginBottom: 32 }}>
-        <div>
-          <h2 style={{ fontSize: 28, fontWeight: 900, letterSpacing: "-0.02em", color: "#fff" }}>Global Leaderboard</h2>
-          <p style={{ fontSize: 14, color: C.muted, marginTop: 4 }}>Comparing performance across the LeetFlow network.</p>
-        </div>
-
+      <PageHeader title="Global Leaderboard" subtitle="Comparing performance across the LeetFlow network.">
         {/* Time filter */}
-        <div style={{ display: "flex", gap: 4, background: C.container, padding: 4, borderRadius: 8, border: "1px solid #23232E" }}>
+        <div role="group" aria-label="Time range" style={{ display: "flex", gap: 4, background: C.container, padding: 4, borderRadius: 8, border: `1px solid ${C.border}` }}>
           {TIME_FILTERS.map((f) => (
             <button key={f.key} onClick={() => selectFilter(f.key)} style={{
               padding: "6px 14px", borderRadius: 6, fontSize: 12, fontWeight: 600,
@@ -341,7 +337,7 @@ export default function LeaderboardPage() {
             </button>
           ))}
         </div>
-      </div>
+      </PageHeader>
 
       <ErrorBanner message={error} onRetry={() => setReloadKey((k) => k + 1)} />
 
@@ -357,11 +353,15 @@ export default function LeaderboardPage() {
             <span className="material-symbols-outlined" style={{ color: C.blue, fontSize: 22, fontVariationSettings: "'FILL' 1" }}>emoji_events</span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <p style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: C.muted, marginBottom: 4 }}>Your Rank</p>
-              <p style={{ fontSize: 24, fontWeight: 900, color: "#fff" }}>
+              <p style={{ fontSize: 24, fontWeight: 900, color: C.heading }}>
                 #{myStats.rank} <span style={{ fontSize: 13, color: C.muted, fontWeight: 400 }}>of {myStats.total} as {myStats.display_name}</span>
               </p>
               <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
-                <DisplayNameEditor userId={user.id} currentName={myStats.display_name} onSaved={() => setReloadKey((k) => k + 1)} />
+                <DisplayNameEditor currentName={myStats.display_name} onSaved={() => setReloadKey((k) => k + 1)} />
+                <Link to="/settings" style={{ color: C.blue, fontSize: 12, textDecoration: "none", display: "flex", alignItems: "center", gap: 4 }}>
+                  <span className="material-symbols-outlined" style={{ fontSize: 14 }}>badge</span>
+                  Edit profile
+                </Link>
                 {myProfileLink && (
                   <Link to={myProfileLink.to} state={myProfileLink.state}
                     style={{ color: C.blue, fontSize: 12, textDecoration: "none", display: "flex", alignItems: "center", gap: 4 }}>
@@ -374,10 +374,10 @@ export default function LeaderboardPage() {
           </BentoCard>
 
           <BentoCard style={{ padding: 20, display: "flex", alignItems: "center", gap: 16 }}>
-            <span className="material-symbols-outlined" style={{ color: "#ffb599", fontSize: 22, fontVariationSettings: "'FILL' 1" }}>local_fire_department</span>
+            <span className="material-symbols-outlined" style={{ color: C.peach, fontSize: 22, fontVariationSettings: "'FILL' 1" }}>local_fire_department</span>
             <div>
               <p style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: C.muted, marginBottom: 4 }}>Active Streak</p>
-              <p style={{ fontSize: 24, fontWeight: 900, color: "#fff" }}>
+              <p style={{ fontSize: 24, fontWeight: 900, color: C.heading }}>
                 {myStats.streak} <span style={{ fontSize: 13, color: C.muted, fontWeight: 400 }}>days</span>
               </p>
             </div>
@@ -387,7 +387,7 @@ export default function LeaderboardPage() {
             <span className="material-symbols-outlined" style={{ color: C.medium, fontSize: 22, fontVariationSettings: "'FILL' 1" }}>stars</span>
             <div>
               <p style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: C.muted, marginBottom: 4 }}>Your Points</p>
-              <p style={{ fontSize: 24, fontWeight: 900, color: "#fff" }}>
+              <p style={{ fontSize: 24, fontWeight: 900, color: C.heading }}>
                 {Number(myStats.points).toLocaleString()} <span style={{ fontSize: 12, color: C.muted, fontWeight: 400 }}>pts</span>
               </p>
             </div>

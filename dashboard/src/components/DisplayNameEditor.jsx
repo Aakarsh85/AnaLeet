@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from "react";
-import { updateDisplayName, validateDisplayName, DISPLAY_NAME_MAX } from "../lib/profiles.js";
-import { C } from "./UI.jsx";
+import { validateDisplayName, DISPLAY_NAME_MAX } from "../lib/profiles.js";
+import { useMyProfile } from "../lib/useMyProfile.js";
+import { C, fieldStyle } from "./UI.jsx";
 
-// Lets the signed-in user change the name other users see (Leaderboard and
-// their profile page).
-export default function DisplayNameEditor({ userId, currentName, onSaved }) {
+// Quick rename on the Leaderboard. Saves through the shared profile, so the
+// sidebar and Profile settings update too.
+export default function DisplayNameEditor({ currentName, onSaved }) {
+  const { save } = useMyProfile();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(currentName);
   const [saving, setSaving] = useState(false);
@@ -12,13 +14,13 @@ export default function DisplayNameEditor({ userId, currentName, onSaved }) {
 
   useEffect(() => setName(currentName), [currentName]);
 
-  async function save(e) {
+  async function submit(e) {
     e.preventDefault();
     const invalid = validateDisplayName(name);
     if (invalid) { setError(invalid); return; }
     setSaving(true);
     try {
-      await updateDisplayName(userId, name);
+      await save({ display_name: name });
       setError(null);
       setEditing(false);
       onSaved?.();
@@ -40,21 +42,20 @@ export default function DisplayNameEditor({ userId, currentName, onSaved }) {
   }
 
   return (
-    <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "flex", gap: 6 }}>
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={DISPLAY_NAME_MAX} autoFocus
-          aria-label="Display name"
-          style={{ flex: 1, minWidth: 0, padding: "6px 10px", background: "#0e0e10", border: "1px solid #23232E", borderRadius: 6, color: "#e5e1e4", fontSize: 13, outline: "none" }} />
+          aria-label="Display name" style={{ ...fieldStyle, flex: 1, minWidth: 0, padding: "6px 10px", fontSize: 13 }} />
         <button type="submit" disabled={saving}
           style={{ padding: "6px 10px", background: C.blue, border: "none", borderRadius: 6, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", opacity: saving ? 0.6 : 1 }}>
           Save
         </button>
         <button type="button" onClick={() => { setEditing(false); setName(currentName); setError(null); }}
-          style={{ padding: "6px 10px", background: "transparent", border: "1px solid #23232E", borderRadius: 6, color: C.muted, fontSize: 12, cursor: "pointer" }}>
+          style={{ padding: "6px 10px", background: "transparent", border: `1px solid ${C.border}`, borderRadius: 6, color: C.muted, fontSize: 12, cursor: "pointer" }}>
           Cancel
         </button>
       </div>
-      {error && <span style={{ fontSize: 11, color: "#ffb4ab" }}>{error}</span>}
+      {error && <span style={{ fontSize: 11, color: "var(--error-text)" }}>{error}</span>}
     </form>
   );
 }

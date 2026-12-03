@@ -166,43 +166,72 @@ matches the extension source.
 
 ## Dashboard pages
 
-### Dashboard `/`
-Your overview. Shows distinct problems solved, current streak, average solve time, a
-365-day activity heatmap, time trend chart, difficulty split, and recent solves.
+Every page has a light / dark toggle (top right; the choice is remembered per browser),
+and the site has its own favicon and link-preview image.
+
+### Home `/` and setup guide `/guide`
+The public landing page: what LeetFlow does, how the extension and dashboard fit
+together, a 5-step setup guide (download the zip, unzip, load it in
+`chrome://extensions`, create an account, solve on LeetCode) and an FAQ. Signed-in users
+who open `/` go straight to their dashboard; `/guide` always shows the page, and the
+sidebar's **Setup guide** link jumps to its setup section.
+
+### Welcome `/welcome`
+Shown once, right after signing up: a short profile form (display name, daily goal,
+bio, school or company, location, experience level, main goal, preferred language,
+LeetCode and GitHub usernames). Only the display name is required, and it starts as an
+anonymous handle like `coder-3f9a1c`. **Skip for now** keeps that name.
+
+### Settings `/settings`
+Open it by clicking your name and email at the bottom of the sidebar. Edit everything
+from the welcome form, switch between light and dark, and open your public profile.
+
+### Dashboard `/dashboard`
+Your overview: today's progress towards your daily goal, distinct problems solved,
+current and longest streak, average solve time, a one-year activity heatmap, the solve
+time trend, difficulty split, recent activity, and smart insights.
 
 ### Problems `/problems`
-Full table of every tracked problem (one row per problem per day). Filter by name,
-difficulty, status, tag, or bookmarked; bookmark problems to retry; export the filtered
-rows as CSV. Sidebar shows topic mastery bars and smart insights.
+Full table of every tracked problem (one row per problem per day). Search by name,
+filter by difficulty, status, topic or bookmarked, sort by name, date, time or attempts,
+bookmark problems to retry, and export the filtered rows as CSV. The side panel shows
+smart insights and topic mastery (click a topic to filter by it).
 
 ### Analytics `/analytics`
-Deep performance analysis across 9 charts, with a 7d / 30d / 90d / All range filter:
+Deep performance analysis with a 7d / 30d / 90d / All range filter:
 
-| Chart | What it shows |
+| Card | What it shows |
 |---|---|
-| Peak Hours | Which hours of the day you solve most and best |
+| Summary strip | Time practised, problems attempted and solved, acceptance, tries per solve, active days |
+| Peak Hours | Which hours of the day you start and solve problems |
 | Burnout Risk | Flags if you've had too many 2h+ days in the last 14 days |
-| Topic-wise Analysis | Problems per tag coloured by success rate |
-| Attempts to Success | Donut — 1-try vs 2-try vs 3-5 vs 6+ solves |
-| Session Timeline | Time and problems per day |
+| Topic-wise Analysis | One row per topic, ranked by most practised, weakest (lowest acceptance) or slowest; shows 8 at a time with **Show all** |
+| Attempts to Success | First-try rate, plus how many solves took 1, 2, 3-5 or 6+ submissions |
+| Practice by Weekday | Problems attempted and solved on each day of the week |
+| Solve Time by Difficulty | Median, average and best solve time per difficulty, against 15 / 30 / 45 min targets |
+| Session Timeline | Time and problems on your 10 most recent practice days |
 | This Week vs Last Week | Solved count and avg time, last 7 days vs the 7 before |
 | First-Try Rate Over Time | Weekly % of problems solved on the first attempt |
 | Difficulty Progression | Weekly stacked bar of easy / medium / hard solves |
-| Slowest Accepted Solves | Top 8 problems that took the longest to accept |
+| Personal Records | Longest streak, best day, fastest easy / medium / hard solve |
+| Worth a Retry | Problems you attempted but haven't solved yet, with links back to LeetCode |
+| Slowest Accepted Solves | The 8 problems that took longest to accept (each problem once) |
 
 ### Leaderboard `/leaderboard`
 Cross-user rankings. Shows a top-3 podium, full rankings table, and your personal
-rank strip at the bottom, where you can change your display name. Filterable by
-This Week, This Month, or All Time (kept in the URL, e.g. `?range=week`).
+rank strip at the bottom, where you can change your display name or open Settings.
+Filterable by This Week, This Month, or All Time (kept in the URL, e.g. `?range=week`).
 Click anyone — on the podium or in the table — to open their profile.
 
 ### Profile `/profile/:id`
 A user's public profile, opened from the leaderboard: display name, rank, member-since
-date, problems solved by difficulty, points, accuracy, current streak, a one-year
-activity heatmap, top topics, and recently solved problems. **Back to Leaderboard**
-returns to the same leaderboard view. On your own profile you can change your display
-name. Profiles are visible to signed-in users; a signed-out visitor following a profile
-link is asked to sign in and then taken to that profile.
+date, the details they chose to share (bio, school or company, location, level, goal,
+language, LeetCode and GitHub links), problems solved by difficulty, points, accuracy,
+current streak, a one-year activity heatmap, top topics, and recently solved problems.
+**Back to Leaderboard** returns to the same leaderboard view. On your own profile an
+**Edit profile** button opens Settings. Profiles are visible to signed-in users; a
+signed-out visitor following a profile link is asked to sign in and then taken to that
+profile.
 
 > Profiles never show time spent per problem, failed attempts, email addresses or user ids.
 > The `:id` is a random profile id, not the account id.
@@ -279,7 +308,9 @@ Problems flagged for retry from the Problems page. Stores `problem_name`, `diffi
 
 ### `profiles`
 One row per user, created automatically on signup. Stores the `display_name` shown on
-the leaderboard and profile pages, and the `public_id` used in profile links.
+the leaderboard and profile pages, the `public_id` used in profile links, the daily
+goal, the optional profile details from the welcome / settings form, and `onboarded_at`
+(empty until the welcome form is saved or skipped).
 
 ---
 
@@ -302,21 +333,27 @@ leetflow/
 │   ├── scripts/
 │   │   └── build-extension-zip.mjs   # Packages extension/ for the download link
 │   └── src/
-│       ├── App.jsx                       # Router + auth context
+│       ├── App.jsx                       # Router, auth context, onboarding redirect
 │       ├── lib/
 │       │   ├── supabase.js               # Supabase client
 │       │   ├── dataProcessor.js          # All data transforms — add analytics here
 │       │   ├── useProblems.js            # Shared data provider used by every page
-│       │   ├── profiles.js               # Leaderboard, public profiles, display names
+│       │   ├── profiles.js               # Leaderboard, public profiles, profile fields + validation
+│       │   ├── useMyProfile.js           # The signed-in user's own profile (shared provider)
+│       │   ├── theme.js                  # Light / dark theme + chart colours
 │       │   └── bookmarks.js              # Bookmark system
 │       ├── components/
 │       │   ├── Layout.jsx                # Sidebar + header — add nav items here
 │       │   ├── UI.jsx                    # Design tokens and shared components
 │       │   ├── DateRangeFilter.jsx       # 7d / 30d / 90d / All selector
 │       │   ├── DisplayNameEditor.jsx     # Change your display name
+│       │   ├── ProfileForm.jsx           # Profile fields, used by /welcome and /settings
 │       │   └── charts/                   # Heatmap, difficulty bars, Recharts wrappers
 │       └── pages/
+│           ├── LandingPage.jsx           # / and /guide — about + setup guide
 │           ├── LoginPage.jsx
+│           ├── OnboardingPage.jsx        # /welcome — first-time profile form
+│           ├── SettingsPage.jsx          # /settings
 │           ├── DashboardPage.jsx
 │           ├── ProblemsPage.jsx
 │           ├── AnalyticsPage.jsx
