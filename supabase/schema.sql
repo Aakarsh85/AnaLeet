@@ -19,7 +19,8 @@ create table if not exists public.problems (
   difficulty    text check (difficulty in ('easy','medium','hard','unknown')),
   tags          text[] default '{}',
   time_taken    integer default 0,           -- seconds of active time
-  attempts      integer default 1,
+  attempts      integer default 0,           -- distinct submissions
+  code_edited   boolean not null default false, -- code was typed in the editor
   status        text default 'in_progress'
                   check (status in ('in_progress','accepted','failed')),
   started_at    timestamptz,
@@ -34,6 +35,16 @@ create table if not exists public.problems (
 
 -- Added after the first release
 alter table public.problems add column if not exists problem_title text;
+
+-- A row is an *attempted* problem: accepted, submitted (attempts > 0), or with
+-- code typed in the editor (code_edited). Older extension versions also
+-- created rows for problems that were only viewed; those have none of the
+-- three and are ignored by the dashboard and leaderboard (not deleted).
+alter table public.problems add column if not exists code_edited boolean not null default false;
+
+-- attempts counts real submissions, so a row without any starts at 0
+-- (earlier versions defaulted it to 1).
+alter table public.problems alter column attempts set default 0;
 
 -- Basic sanity limits on client-reported values. A row covers one day, so
 -- active time can't exceed 24 hours. NOT VALID: applies to new and updated

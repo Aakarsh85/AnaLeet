@@ -88,9 +88,10 @@ const day = (offset = 0) => {
   const d = new Date(); d.setDate(d.getDate() + offset);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+// An attempted problem (code typed) unless overridden
 const record = (over = {}) => ({
   problem_name: "two-sum", problem_title: "1. Two Sum", difficulty: "easy", tags: ["array"], time_taken: 0, attempts: 0,
-  status: "in_progress", started_at: "2026-11-25T10:00:00.000Z", completed_at: null,
+  code_edited: true, status: "in_progress", started_at: "2026-11-25T10:00:00.000Z", completed_at: null,
   session_id: `session_${day()}`, ...over,
 });
 
@@ -144,6 +145,13 @@ test("failed → in_progress is allowed when the problem is resumed later that d
   assert.deepEqual([store.queue.length, store.queue[0].status, store.queue[0].time_taken], [1, "in_progress", 260]);
 });
 
+test("code_edited is never lost when snapshots merge", async () => {
+  reset();
+  await send({ type: "LEETFLOW_EVENT", data: record({ code_edited: true, time_taken: 50 }) });
+  await send({ type: "LEETFLOW_EVENT", data: record({ code_edited: false, time_taken: 80 }) });
+  assert.deepEqual([store.queue[0].code_edited, store.queue[0].time_taken], [true, 80]);
+});
+
 test("a different day is a separate record", async () => {
   reset();
   await send({ type: "LEETFLOW_EVENT", data: record({ time_taken: 200 }) });
@@ -192,22 +200,14 @@ test("payload carries user_id and problem_title, no internal fields", async () =
   assert.ok(!("_rev" in row) && !("_queued_at" in row));
 });
 
-test("without the problem_title column, sync retries without it", async () => {
+test("problems that were only viewed are never synced, and are dropped after a sync", async () => {
   reset(); signedIn();
-  restResponder = (call) => call.body.some((r) => "problem_title" in r)
-    ? { ok: false, body: JSON.stringify({ code: "PGRST204", message: "Could not find the 'problem_title' column of 'problems' in the schema cache" }) }
-    : { ok: true, body: "" };
-  await send({ type: "LEETFLOW_FLUSH", final: true, data: record({ problem_name: "x", status: "accepted", time_taken: 100 }) });
-  assert.equal(store.queue.length, 0, "synced on retry");
-  const rest = fetchCalls.filter((c) => c.url.includes("/rest/"));
-  assert.ok(!("problem_title" in rest.at(-1).body[0]));
-});
-
-test("short unsolved records aren't synced and are dropped after a sync", async () => {
-  reset(); signedIn();
-  await send({ type: "LEETFLOW_EVENT", data: record({ problem_name: "short", time_taken: 99 }) });
-  await send({ type: "LEETFLOW_FLUSH", final: true, data: record({ problem_name: "long", status: "failed", time_taken: 100 }) });
-  assert.deepEqual(fetchCalls.find((c) => c.url.includes("/rest/")).body.map((r) => r.problem_name), ["long"]);
+  // e.g. left in the queue by an older extension version
+  await send({ type: "LEETFLOW_EVENT", data: record({ problem_name: "viewed", code_edited: false, attempts: 0, time_taken: 900 }) });
+  await send({ type: "LEETFLOW_FLUSH", final: true, data: record({ problem_name: "submitted", code_edited: false, attempts: 1, status: "failed", time_taken: 5 }) });
+  await send({ type: "LEETFLOW_FLUSH", final: true, data: record({ problem_name: "coded", code_edited: true, attempts: 0, status: "failed", time_taken: 5 }) });
+  const synced = fetchCalls.filter((c) => c.url.includes("/rest/")).flatMap((c) => c.body.map((r) => r.problem_name));
+  assert.deepEqual([...new Set(synced)].sort(), ["coded", "submitted"]);
   assert.deepEqual(store.queue, []);
 });
 
@@ -280,6 +280,30 @@ test("messages from other extensions are ignored", async () => {
   reset();
   await send({ type: "SET_SESSION", session: makeSession() }, { id: "someone-else" });
   assert.equal(store.session, undefined);
+});
+
+// Runs last among the sync tests: omitted columns stay omitted for this worker.
+test("if the database lacks newer columns, sync retries without them", async () => {
+  reset(); signedIn();
+  const missingError = (column) => ({ ok: false, body: JSON.stringify({ code: "PGRST204", message: `Could not find the '${column}' column of 'problems' in the schema cache` }) });
+  restResponder = (call) => {
+    if (call.body.some((r) => "problem_title" in r)) return missingError("problem_title");
+    if (call.body.some((r) => "code_edited" in r)) return missingError("code_edited");
+    return { ok: true, body: "" };
+  };
+  await send({ type: "LEETFLOW_FLUSH", final: true, data: record({ problem_name: "x", status: "accepted", attempts: 1, time_taken: 100 }) });
+  assert.equal(store.queue.length, 0, "synced on retry");
+  const last = fetchCalls.filter((c) => c.url.includes("/rest/")).at(-1).body[0];
+  assert.ok(!("problem_title" in last) && !("code_edited" in last));
+  assert.equal(last.attempts, 1);
+});
+
+test("an unrelated sync error is not retried", async () => {
+  reset(); signedIn();
+  restResponder = () => ({ ok: false, body: "permission denied" });
+  await send({ type: "LEETFLOW_FLUSH", final: true, data: record({ status: "accepted", attempts: 1 }) });
+  assert.equal(fetchCalls.filter((c) => c.url.includes("/rest/")).length, 1);
+  assert.equal(store.queue.length, 1, "kept for the next try");
 });
 
 // ─── local stats ──────────────────────────────────────────────────────────────

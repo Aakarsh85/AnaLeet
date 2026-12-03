@@ -18,9 +18,13 @@ delete your data.
 
 ### `problems`
 
-One row per **user + problem + day**. The extension creates and updates rows through the
-REST API (an upsert on `(user_id, problem_name, session_id)`), so repeat visits to a
-problem on the same day update one row.
+One row per **user + attempted problem + day**. The extension creates and updates rows
+through the REST API (an upsert on `(user_id, problem_name, session_id)`), so repeat
+visits to a problem on the same day update one row. A problem is *attempted* once it's
+accepted, submitted (`attempts > 0`) or has code typed in the editor (`code_edited`);
+the extension never sends anything else. Rows older versions stored for problems that
+were only viewed have none of the three — the dashboard and `get_leaderboard()` ignore
+them, and they are not deleted.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -31,7 +35,8 @@ problem on the same day update one row.
 | `difficulty` | text | `easy` / `medium` / `hard` / `unknown` |
 | `tags` | text[] | Topic tags, lowercased |
 | `time_taken` | integer | Active seconds; 0–86400 |
-| `attempts` | integer | Submissions up to and including the accepted one; 0–1000 |
+| `attempts` | integer | Distinct submissions up to and including the accepted one; 0–1000, default 0 |
+| `code_edited` | boolean | Code was typed in the solution editor (not the test-case box) |
 | `status` | text | `in_progress` / `accepted` / `failed` |
 | `started_at` | timestamptz | First opened that day |
 | `completed_at` | timestamptz | Accepted at |
@@ -99,8 +104,9 @@ across users, and returns only aggregates — no problem rows and no user ids:
 | `accuracy` | Accepted submissions ÷ submissions × 100 |
 | `points` | Easy 1, Medium 3, Hard 5 — per distinct solved problem |
 
-Rows are filtered by `started_at` and ordered by rank. Only the `authenticated` role
-can call it (execute is revoked from `anon`).
+Only attempted problems count (see `problems` above). Rows are filtered by `started_at`
+and ordered by rank. Only the `authenticated` role can call it (execute is revoked from
+`anon`).
 
 ### `get_public_profile(profile_id uuid)`
 

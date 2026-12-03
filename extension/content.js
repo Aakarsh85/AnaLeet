@@ -11,6 +11,10 @@
  *
  * A problem is identified by its URL slug ("two-sum"), stored as
  * problem_name; the display title ("1. Two Sum") is stored as problem_title.
+ *
+ * Only attempted problems are recorded: you typed code in the solution editor
+ * (at least CODE_EDIT_THRESHOLD characters) or submitted. Reading a problem,
+ * however long, records nothing. `attempts` counts distinct submissions.
  */
 
 (function () {
@@ -21,15 +25,18 @@
   // only if the gap is shorter than this; a longer gap means the user was away.
   const IDLE_THRESHOLD_MS   = 1800_000;    // 30 min
   const SYNC_INTERVAL_MS    = 5 * 60_000;  // flush locally every 5 min
-  // Problems that were never accepted and have less active time than this are
-  // discarded. Keep in sync with MIN_TIME_TAKEN_S in background.js.
-  const MIN_ACTIVE_MS       = 100_000;
+  // Non-whitespace characters typed into the solution editor (see injected.js)
+  // before a problem counts as attempted — about one real line, so a stray
+  // keypress doesn't count.
+  const CODE_EDIT_THRESHOLD = 10;
+  const MAX_REMEMBERED_SUBMISSIONS = 50;   // per problem per day, for de-duplication
   const PERSIST_INTERVAL_MS = 10_000;      // how often progress is saved for resuming
   const URL_POLL_MS         = 1000;        // how often to check for SPA navigation
   const VISIT_KEY_PREFIX    = "lf_visit_";
   const EVENTS = {
     PROBLEM_OPENED: "problem_opened",
     FIRST_INTERACTION: "first_interaction",
+    CODE_EDITED: "code_edited",
     RUN_CODE: "run_code",
     SUBMISSION_ATTEMPT: "submission_attempt",
     ACCEPTED: "accepted",
@@ -48,7 +55,10 @@
       completedAt: null,   // set once, when the accepted verdict arrives
       activeMs: 0,         // confirmed active time (only ever grows)
       pendingMs: 0,        // visible time since the last activity, not yet confirmed
-      attempts: 0,
+      attempts: 0,         // distinct submissions
+      countedSubmissions: [], // submission ids already counted (as strings)
+      codeChars: 0,        // characters typed into the solution editor
+      codeEdited: false,   // codeChars reached CODE_EDIT_THRESHOLD
       status: "in_progress",
       isTracking: false,   // false before init finishes and after the problem is accepted
       isVisible: document.visibilityState === "visible",
@@ -167,6 +177,9 @@
             problemTitle: state.problemTitle,
             activeMs: state.activeMs,
             attempts: state.attempts,
+            countedSubmissions: state.countedSubmissions,
+            codeChars: state.codeChars,
+            codeEdited: state.codeEdited,
             status: state.status,
             startedAt: state.startedAt,
             completedAt: state.completedAt,
@@ -269,29 +282,17 @@
 
     const msg = event.data;
 
-    // ── SUBMIT: capture submission ID, increment attempts ──────────────────
+    // ── SUBMIT: capture submission ID, count the attempt ───────────────────
     if (msg.type === "SUBMIT") {
-      const submissionId = msg.submissionId;
-      // Not tracking = not initialised yet, or already accepted (later
-      // submissions are not attempts toward solving it).
-      if (!submissionId || !state.isTracking) return;
-
-      state.attempts += 1;
-      state.pendingSubmissionId = submissionId;
-      sendEvent(EVENTS.SUBMISSION_ATTEMPT);
-
-      // Fallback: clear pending if CHECK never arrives
-      const captured = submissionId;
-      setTimeout(() => {
-        if (state.pendingSubmissionId === captured) {
-          state.pendingSubmissionId = null;
-        }
-      }, 30_000);
+      // Only this problem's own submit request counts
+      if (msg.slug && msg.slug !== state.slug) return;
+      recordSubmission(msg.submissionId);
     }
 
     // ── CHECK: terminal result from polling endpoint ────────────────────────
     if (msg.type === "CHECK") {
-      const { submissionId, statusCode, statusMsg } = msg;
+      const { statusCode, statusMsg } = msg;
+      const submissionId = msg.submissionId ? String(msg.submissionId) : "";
       if (!submissionId || state.pendingSubmissionId !== submissionId) return;
 
       // Always clear pending — terminal result regardless of outcome
@@ -306,7 +307,44 @@
     if (msg.type === "GRAPHQL") {
       handleGraphQLResponse(msg.data);
     }
+
+    // ── CODE_EDIT: characters typed into the solution editor ───────────────
+    if (msg.type === "CODE_EDIT") {
+      if (!state.isTracking || msg.slug !== state.slug) return;
+      const chars = Number(msg.chars) || 0;
+      if (chars <= 0) return;
+      state.codeChars += chars;
+      if (!state.codeEdited && state.codeChars >= CODE_EDIT_THRESHOLD) {
+        state.codeEdited = true;
+        persistVisit();
+        sendEvent(EVENTS.CODE_EDITED); // first record for this problem today
+      }
+    }
   });
+
+  // Counts a submission once, however many times (or ways) it is reported:
+  // the REST and GraphQL flows can both report it, and a reload must not
+  // count it again. Returns true if it was new.
+  function recordSubmission(rawId) {
+    // Not tracking = not initialised yet, or already accepted (later
+    // submissions are not attempts toward solving it).
+    if (!rawId || !state.isTracking) return false;
+    const submissionId = String(rawId);
+    state.pendingSubmissionId = submissionId; // bridges to its verdict
+
+    // Fallback: if the verdict never arrives, clear the pending ID so a
+    // stale ID cannot match a future response.
+    setTimeout(() => {
+      if (state.pendingSubmissionId === submissionId) state.pendingSubmissionId = null;
+    }, 30_000);
+
+    if (state.countedSubmissions.includes(submissionId)) return false;
+    state.countedSubmissions = [...state.countedSubmissions, submissionId].slice(-MAX_REMEMBERED_SUBMISSIONS);
+    state.attempts += 1;
+    persistVisit();
+    sendEvent(EVENTS.SUBMISSION_ATTEMPT);
+    return true;
+  }
 
   function handleGraphQLResponse(data) {
     try {
@@ -314,26 +352,7 @@
       // Shape: { submissionId } only — no status yet.
       const submitCode = data?.data?.submitCode;
       if (submitCode) {
-        const submissionId =
-          submitCode.submissionId ?? submitCode.submission_id ?? submitCode.id;
-        if (!submissionId || !state.isTracking) return;
-
-        // ✅ Prevent duplicate increments
-        if (state.pendingSubmissionId === submissionId) return;
-
-        state.attempts += 1;
-        state.pendingSubmissionId = submissionId;
-        sendEvent(EVENTS.SUBMISSION_ATTEMPT);
-
-        // Fallback: if submissionDetails never arrives, clear the pending ID
-        // so a stale ID cannot match a future response.
-        const captured = submissionId;
-        setTimeout(() => {
-          if (state.pendingSubmissionId === captured) {
-            state.pendingSubmissionId = null;
-          }
-        }, 30_000);
-
+        recordSubmission(submitCode.submissionId ?? submitCode.submission_id ?? submitCode.id);
         return;
       }
 
@@ -342,8 +361,9 @@
       // This is where the actual result (Accepted / WA / TLE / …) lives.
       const details = data?.data?.submissionDetails;
       if (details) {
-        const submissionId = details.submissionId ?? details.id;
-        if (!submissionId) return;
+        const rawId = details.submissionId ?? details.id;
+        if (!rawId) return;
+        const submissionId = String(rawId);
 
         // Only process if it matches the current pending submission
         if (state.pendingSubmissionId !== submissionId) return;
@@ -419,6 +439,13 @@
   }
 
   // ─── Data serialization ─────────────────────────────────────────────────────
+  // Attempted = wrote code in the solution editor or submitted. Until then
+  // nothing about this problem is sent; progress is only kept locally, so the
+  // reading time still counts once the user starts working on it.
+  function isAttempted() {
+    return state.codeEdited || state.attempts > 0 || state.status === "accepted";
+  }
+
   function buildRecord(overrides = {}) {
     if (isMetaIncomplete()) refreshMeta();
     return {
@@ -428,6 +455,7 @@
       tags: state.tags,
       time_taken: Math.round(state.activeMs / 1000), // seconds
       attempts: state.attempts,
+      code_edited: state.codeEdited,
       status: state.status,
       started_at: state.startedAt,
       completed_at: state.completedAt,
@@ -437,7 +465,7 @@
   }
 
   function sendEvent(type) {
-    if (!isContextValid()) return;
+    if (!isContextValid() || !isAttempted()) return;
     try {
       chrome.runtime.sendMessage({
         type: "LEETFLOW_EVENT",
@@ -450,6 +478,7 @@
   function flushToBackground({ final = false, status } = {}) {
     if (!isContextValid()) return;
     if (state.isTracking) persistVisit();
+    if (!isAttempted()) return;
     try {
       chrome.runtime.sendMessage({
         type: "LEETFLOW_FLUSH",
@@ -460,16 +489,15 @@
   }
 
   // ─── Eligible flush ────────────────────────────────────────────────────────
-  // A final flush of a problem that wasn't accepted is recorded as "failed",
-  // but only if the user was actively engaged for at least MIN_ACTIVE_MS.
-  // Skipping short visits prevents cluttering the dashboard with "failed"
-  // records for problems merely glanced at.
+  // Leaving a problem that was attempted but not accepted records it as
+  // "failed". Leaving one that was only read records nothing, however long it
+  // was open — its time is kept locally in case the user comes back today.
   function flushIfEligible({ final = false } = {}) {
     if (final && state.status !== "accepted") {
       markActivity(); // leaving the page is activity too
-      if (state.activeMs < MIN_ACTIVE_MS) {
-        persistVisit(); // keep the time in case the user comes back today
-        return; // Too short — discard silently
+      if (!isAttempted()) {
+        persistVisit();
+        return;
       }
       // Only the synced record says "failed"; the saved progress stays
       // in_progress so a later visit today can still finish it.
@@ -511,6 +539,9 @@
     if (saved) {
       state.activeMs = saved.activeMs ?? 0;
       state.attempts = saved.attempts ?? 0;
+      state.countedSubmissions = Array.isArray(saved.countedSubmissions) ? saved.countedSubmissions.map(String) : [];
+      state.codeChars = saved.codeChars ?? 0;
+      state.codeEdited = saved.codeEdited === true;
       state.startedAt = saved.startedAt ?? new Date().toISOString();
       state.completedAt = saved.completedAt ?? null;
       state.status = saved.status === "accepted" ? "accepted" : "in_progress";
@@ -597,6 +628,7 @@
           problemTitle: state.problemTitle,
           difficulty: state.difficulty,
           isTracking: state.isTracking,
+          attempted: isAttempted(),
           attempts: state.attempts,
           status: state.status,
         });

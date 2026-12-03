@@ -89,6 +89,43 @@ export function effectiveStatus(problem, now = Date.now()) {
 // ─── Data processing helpers (all client-side) ────────────────────────────────
 
 /**
+ * True for an attempted problem: accepted, submitted at least once, or with
+ * code typed in the editor. Older extension versions also stored problems that
+ * were only viewed; those rows are left out everywhere.
+ */
+export function isAttemptedRow(problem) {
+  return problem.status === "accepted" || (problem.attempts ?? 0) > 0 || problem.code_edited === true;
+}
+
+/**
+ * Submissions it took to solve each accepted row: its own attempts plus those
+ * on earlier days for the same problem since it was last solved (e.g. 3 wrong
+ * submissions on Monday + accepted first try on Tuesday = 4). Returns a Map
+ * from accepted row to count (at least 1).
+ */
+export function attemptsToSolve(problems) {
+  const byProblem = new Map();
+  for (const p of problems) {
+    if (!byProblem.has(p.problem_name)) byProblem.set(p.problem_name, []);
+    byProblem.get(p.problem_name).push(p);
+  }
+  const result = new Map();
+  for (const rows of byProblem.values()) {
+    rows.sort((a, b) => (Date.parse(a.started_at) || 0) - (Date.parse(b.started_at) || 0));
+    let carried = 0;
+    for (const row of rows) {
+      if (row.status === "accepted") {
+        result.set(row, Math.max(1, carried + (row.attempts ?? 0)));
+        carried = 0;
+      } else {
+        carried += row.attempts ?? 0;
+      }
+    }
+  }
+  return result;
+}
+
+/**
  * Distinct problems with at least one accepted solve, as
  * [{ name, difficulty }]. Rows are per problem per day, so the same problem
  * solved on several days appears once.
@@ -197,11 +234,10 @@ export function buildTopicData(problems) {
     .slice(0, 12);
 }
 
-/** Attempts efficiency */
+/** Attempts efficiency: submissions it took to solve each accepted problem */
 export function buildEfficiencyData(problems) {
   const buckets = { "1 try": 0, "2 tries": 0, "3-5 tries": 0, "6+": 0 };
-  for (const p of problems.filter((p) => p.status === "accepted")) {
-    const a = p.attempts || 1;
+  for (const a of attemptsToSolve(problems).values()) {
     if (a === 1) buckets["1 try"]++;
     else if (a === 2) buckets["2 tries"]++;
     else if (a <= 5) buckets["3-5 tries"]++;
@@ -373,11 +409,12 @@ function recentWeeks(weekMap, limit = 8) {
 /** Weekly first-try rate over time */
 export function buildAttemptEfficiencyTrend(problems) {
   const weekMap = {};
-  for (const p of problems.filter(p => p.status === "accepted" && p.started_at)) {
+  for (const [p, attempts] of attemptsToSolve(problems)) {
+    if (!p.started_at) continue;
     const key = weekStartKey(p.started_at);
     if (!weekMap[key]) weekMap[key] = { total: 0, firstTry: 0 };
     weekMap[key].total++;
-    if ((p.attempts || 1) === 1) weekMap[key].firstTry++;
+    if (attempts === 1) weekMap[key].firstTry++;
   }
   return recentWeeks(weekMap).map((w) => ({ ...w, rate: Math.round((w.firstTry / w.total) * 100) }));
 }
@@ -396,6 +433,7 @@ export function buildDifficultyProgressionData(problems) {
 
 /** Top N slowest accepted problems */
 export function buildSlowestProblems(problems, limit = 8) {
+  const solveAttempts = attemptsToSolve(problems);
   return problems
     .filter(p => p.status === "accepted" && (p.time_taken || 0) > 0)
     .sort((a, b) => b.time_taken - a.time_taken)
@@ -405,7 +443,7 @@ export function buildSlowestProblems(problems, limit = 8) {
       difficulty: p.difficulty,
       mins:       Math.floor(p.time_taken / 60),
       secs:       (p.time_taken % 60).toString().padStart(2, "0"),
-      attempts:   p.attempts || 1,
+      attempts:   solveAttempts.get(p) ?? 1,
     }));
 }
 

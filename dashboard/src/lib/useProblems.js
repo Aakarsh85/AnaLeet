@@ -1,6 +1,6 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useAuth } from "../App.jsx";
-import { fetchProblems } from "./dataProcessor.js";
+import { fetchProblems, isAttemptedRow } from "./dataProcessor.js";
 
 const ProblemsContext = createContext(null);
 
@@ -9,8 +9,8 @@ const ProblemsContext = createContext(null);
 const REFRESH_AFTER_MS = 60_000;
 
 /**
- * Loads the signed-in user's problems once and shares them with every page
- * (Layout wraps the routes in this provider).
+ * Loads the signed-in user's attempted problems once and shares them with
+ * every page (Layout wraps the routes in this provider).
  */
 export function ProblemsProvider({ children }) {
   const { user } = useAuth();
@@ -27,7 +27,9 @@ export function ProblemsProvider({ children }) {
     try {
       const rows = await fetchProblems({ userId: user.id });
       if (request !== latestRequest.current) return; // a newer load started
-      setProblems(rows);
+      // Attempted problems only: drops rows older extension versions stored
+      // for problems that were just viewed.
+      setProblems(rows.filter(isAttemptedRow));
       setError(null);
       lastLoadedAt.current = Date.now();
     } catch (err) {

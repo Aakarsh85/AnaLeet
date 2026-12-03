@@ -86,7 +86,9 @@ create policy "profiles_update_own" on public.profiles
 -- row carries the profile's public_id (for profile links), its rank, and the
 -- caller's own row is flagged with is_current_user.
 --
--- Each problems row is one problem on one day. Solving the same problem on
+-- Only attempted problems count (accepted, submitted, or code typed — see
+-- problems.code_edited in schema.sql). Each problems row is one problem on one
+-- day. Solving the same problem on
 -- several days counts once: total_solved and points are per distinct problem.
 -- total_submissions sums the attempts column (an accepted row always counts at
 -- least its accepted submission); accuracy is accepted submissions as a
@@ -127,6 +129,8 @@ as $$
       )                                                                 as submissions
     from public.problems p
     where
+      -- attempted problems only (viewed-only rows from older versions are ignored)
+      (p.status = 'accepted' or p.attempts > 0 or p.code_edited) and
       (date_from is null or p.started_at >= date_from) and
       (date_to   is null or p.started_at <= date_to)
     group by p.user_id, p.problem_name

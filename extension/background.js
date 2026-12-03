@@ -5,10 +5,6 @@
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY, DASHBOARD_URL } from "./config.js";
 
-// Records that were never accepted need at least this much active time to be
-// synced. Keep in sync with MIN_ACTIVE_MS in content.js.
-const MIN_TIME_TAKEN_S = 100;
-
 const EXPECTED_TOKEN_ISSUER = `${SUPABASE_URL}/auth/v1`;
 const DASHBOARD_ORIGIN = new URL(DASHBOARD_URL).origin;
 
@@ -76,8 +72,11 @@ function recordKey(record) {
   return `${record.problem_name}__${record.session_id}`;
 }
 
+// Only attempted problems are synced: accepted, submitted at least once, or
+// code written in the editor. content.js doesn't send anything else; this also
+// drops "just viewed" records queued by older extension versions.
 function isSyncable(record) {
-  return record.status === "accepted" || (record.time_taken ?? 0) >= MIN_TIME_TAKEN_S;
+  return record.status === "accepted" || (record.attempts ?? 0) > 0 || record.code_edited === true;
 }
 
 function earliest(a, b) {
@@ -96,6 +95,7 @@ function mergeRecords(prev, next) {
     ...next,
     time_taken: Math.max(prev.time_taken ?? 0, next.time_taken ?? 0),
     attempts: Math.max(prev.attempts ?? 0, next.attempts ?? 0),
+    code_edited: prev.code_edited === true || next.code_edited === true,
     status: accepted ? "accepted" : next.status,
     started_at: earliest(prev.started_at, next.started_at),
     completed_at: accepted ? prev.completed_at ?? next.completed_at ?? null : null,
@@ -216,9 +216,15 @@ function getValidSession() {
 }
 
 // ─── Supabase sync ────────────────────────────────────────────────────────────
-// Set when the database doesn't have the problem_title column yet (schema.sql
-// not re-run since it was added): sync without it instead of failing.
-let omitProblemTitle = false;
+// Columns added after the first release. If the database doesn't have one yet
+// (schema.sql not re-run since), sync without it instead of failing.
+const OPTIONAL_COLUMNS = ["problem_title", "code_edited"];
+const omittedColumns = new Set();
+
+function missingOptionalColumn(errorBody) {
+  const match = String(errorBody).match(/Could not find the '(\w+)' column/);
+  return match && OPTIONAL_COLUMNS.includes(match[1]) && !omittedColumns.has(match[1]) ? match[1] : null;
+}
 
 function postProblems(rows, token) {
   return fetch(`${SUPABASE_URL}/rest/v1/problems?on_conflict=user_id,problem_name,session_id`, {
@@ -230,7 +236,11 @@ function postProblems(rows, token) {
       Prefer: "resolution=merge-duplicates",
     },
     body: JSON.stringify(
-      omitProblemTitle ? rows.map(({ problem_title, ...r }) => r) : rows
+      rows.map((row) => {
+        const copy = { ...row };
+        for (const column of omittedColumns) delete copy[column];
+        return copy;
+      })
     ),
   });
 }
@@ -251,21 +261,17 @@ async function syncOnce() {
 
   const rows = toSync.map(({ _queued_at, _rev, ...r }) => ({ ...r, user_id: userId }));
   try {
-    let res = await postProblems(rows, token);
-    if (!res.ok) {
+    for (;;) {
+      const res = await postProblems(rows, token);
+      if (res.ok) break;
       const body = await res.text();
-      if (!omitProblemTitle && body.includes("problem_title")) {
-        console.warn("[LeetFlow] Database has no problem_title column — re-run supabase/schema.sql");
-        omitProblemTitle = true;
-        res = await postProblems(rows, token);
-        if (!res.ok) {
-          console.error("[LeetFlow] Sync failed", await res.text());
-          return;
-        }
-      } else {
+      const missing = missingOptionalColumn(body);
+      if (!missing) {
         console.error("[LeetFlow] Sync failed", body);
         return;
       }
+      console.warn(`[LeetFlow] Database has no ${missing} column — re-run supabase/schema.sql`);
+      omittedColumns.add(missing); // retry without it
     }
   } catch (err) {
     console.warn("[LeetFlow] Offline — will retry", err.message);

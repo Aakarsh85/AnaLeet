@@ -15,6 +15,7 @@ const {
   buildAttemptEfficiencyTrend, buildDifficultyProgressionData, buildSessionData, fetchProblems,
   problemTitle, solvedProblems, buildDifficultyData, problemsToCsv, generateInsights,
   buildHeatmapDays, streakFromDays, difficultyBreakdown,
+  isAttemptedRow, attemptsToSolve, buildEfficiencyData, buildSlowestProblems,
 } = dp;
 
 // Local-time fixture helpers
@@ -135,6 +136,30 @@ test("insights are structured parts, never HTML", () => {
     for (const part of ins.text) assert.ok(typeof part === "string" || typeof part.strong === "string");
   }
   assert.ok(Array.isArray(generateInsights([])[0].text));
+});
+
+test("only attempted problems are kept: accepted, submitted, or code typed", () => {
+  assert.equal(isAttemptedRow({ status: "accepted", attempts: 0 }), true);
+  assert.equal(isAttemptedRow({ status: "failed", attempts: 2 }), true);
+  assert.equal(isAttemptedRow({ status: "in_progress", attempts: 0, code_edited: true }), true);
+  // rows older versions stored for problems that were just viewed
+  assert.equal(isAttemptedRow({ status: "failed", attempts: 0, code_edited: false }), false);
+  assert.equal(isAttemptedRow({ status: "in_progress", attempts: 0 }), false);
+});
+
+test("attempts to solve include earlier days' submissions for the same problem", () => {
+  const monday = { problem_name: "lru-cache", status: "failed", attempts: 3, started_at: at(2026, 11, 23) };
+  const tuesday = { problem_name: "lru-cache", status: "accepted", attempts: 1, started_at: at(2026, 11, 24), time_taken: 600 };
+  const resolved = { problem_name: "lru-cache", status: "accepted", attempts: 1, started_at: at(2026, 11, 25), time_taken: 60 };
+  const quick = { problem_name: "two-sum", status: "accepted", attempts: 0, started_at: at(2026, 11, 25), time_taken: 30 };
+  const rows = [resolved, quick, tuesday, monday]; // any order
+  const solve = attemptsToSolve(rows);
+  assert.equal(solve.get(tuesday), 4);        // 3 on Monday + 1 on Tuesday
+  assert.equal(solve.get(resolved), 1);       // solved again later: counts from the previous solve
+  assert.equal(solve.get(quick), 1);          // accepted always took at least one submission
+  assert.equal(solve.has(monday), false);
+  assert.deepEqual(buildEfficiencyData(rows).map((b) => b.value), [2, 0, 1, 0]);
+  assert.equal(buildSlowestProblems(rows)[0].attempts, 4);
 });
 
 test("CSV export escapes quotes, commas and spreadsheet formulas", () => {

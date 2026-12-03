@@ -229,16 +229,27 @@ all submissions.
 
 ## How tracking works
 
+- **Only attempted problems are recorded.** A problem counts as attempted once you type
+  code in the solution editor (about one line — 10 non-space characters) or submit.
+  Just reading a problem records nothing, however long it's open. Typing in the test-case
+  box, code LeetCode loads itself (starter template, your saved code, switching language,
+  Reset) and undo/redo don't count as writing code.
 - **One row per problem per day** (in your local time zone). Reloading the page or coming
   back to a problem later the same day continues the same row.
-- **Active time** counts while the tab is visible. Time between two moments of activity
-  (typing, mouse, scrolling, switching tabs) counts only if the gap is under 30 minutes —
-  a longer gap means you were away. Time stops at the accepted submission.
-- **Attempts** are submissions up to and including the accepted one.
+- **Active time** counts while the tab is visible, from when you open the problem —
+  reading is part of solving. Time between two moments of activity (typing, mouse,
+  scrolling, switching tabs) counts only if the gap is under 30 minutes — a longer gap
+  means you were away. Time stops at the accepted submission.
+- **Attempts** are distinct submissions up to and including the accepted one; Run doesn't
+  count. Each submission is counted once, even if LeetCode reports it twice or the page
+  is reloaded. Charts that show attempts to solve a problem also include submissions made
+  on earlier days.
 - **Status:** `in_progress` while you work; `accepted` once accepted; `failed` when you
-  leave without an accepted submission after at least 100 seconds of active time (shorter
-  visits aren't recorded). The dashboard also shows an `in_progress` row as Failed once it
-  hasn't been updated for an hour (e.g. the tab was closed before the extension could report).
+  leave an attempted problem without an accepted submission. The dashboard also shows an
+  `in_progress` row as Failed once it hasn't been updated for an hour (e.g. the tab was
+  closed before the extension could report).
+- Older extension versions also stored problems that were only viewed. The dashboard and
+  leaderboard ignore those rows (they're not deleted).
 
 ---
 
@@ -256,7 +267,8 @@ The core table everything is built from.
 | `difficulty` | text | `easy`, `medium`, `hard`, `unknown` |
 | `tags` | text[] | e.g. `["array", "hash table"]` |
 | `time_taken` | integer | Active solving time in seconds |
-| `attempts` | integer | Number of submissions |
+| `attempts` | integer | Number of distinct submissions |
+| `code_edited` | boolean | You typed code in the editor |
 | `status` | text | `in_progress`, `accepted`, `failed` |
 | `started_at` | timestamptz | When the problem was first opened that day |
 | `completed_at` | timestamptz | When it was accepted |
@@ -365,8 +377,12 @@ popup's settings to see whether it's signed in, and use the sync button to sync 
 → Check your `.env` file has both `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
 set correctly with no extra spaces or quotes, and that both SQL files have been run.
 
-**Extension console says "Database has no problem_title column"**
-→ Re-run `supabase/schema.sql`. Syncing keeps working without the column, but titles aren't stored.
+**Extension console says "Database has no problem_title column" (or `code_edited`)**
+→ Re-run `supabase/schema.sql`. Syncing keeps working without the column, but titles (or
+the "code typed" flag) aren't stored.
+
+**A problem I only looked at doesn't appear**
+→ That's intended: problems appear once you type code in the editor or submit.
 
 **Leaderboard shows only my own entry**
 → Other users need to sign up and solve problems before they appear. The leaderboard

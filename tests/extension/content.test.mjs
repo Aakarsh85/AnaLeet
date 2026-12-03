@@ -73,7 +73,7 @@ function openPage(page) {
   };
   doc.querySelectorAll = () => (dom.tags || []).map((t) => ({ textContent: t }));
   let popupListener = null;
-  const sandbox = {
+  vm.runInNewContext(code, {
     window: win, document: doc, Date: FakeDate, console,
     MutationObserver: class { observe() {} disconnect() {} },
     chrome: {
@@ -85,9 +85,9 @@ function openPage(page) {
       storage: { local: storage },
     },
     ...timerApi(owner),
-  };
-  vm.runInNewContext(code, sandbox);
+  });
 
+  const currentSlug = () => dom.path.match(/\/problems\/([\w-]+)/)?.[1] ?? "";
   const tab = {
     render(next) { Object.assign(dom, next); },
     interact() { doc.dispatchEvent(new Event("keydown")); },
@@ -98,9 +98,11 @@ function openPage(page) {
       Object.defineProperty(ev, "source", { value: win });
       win.dispatchEvent(ev);
     },
-    submit(id, accepted) {
-      tab.post({ type: "SUBMIT", submissionId: id });
-      tab.post({ type: "CHECK", submissionId: id, statusCode: accepted ? 10 : 11, statusMsg: accepted ? "Accepted" : "Wrong Answer" });
+    // what injected.js reports when the user types into the solution editor
+    typeCode(chars, slug = currentSlug()) { tab.interact(); tab.post({ type: "CODE_EDIT", slug, chars }); },
+    submit(id, verdict, slug = currentSlug()) {
+      tab.post({ type: "SUBMIT", slug, submissionId: String(id) });
+      if (verdict) tab.post({ type: "CHECK", submissionId: String(id), statusCode: verdict === "AC" ? 10 : 11, statusMsg: verdict === "AC" ? "Accepted" : "Wrong Answer" });
     },
     popup() { let out; popupListener({ type: "GET_CURRENT_SESSION" }, {}, (r) => { out = r; }); return out; },
     seconds() { return Math.round(tab.popup().activeMs / 1000); },
@@ -112,87 +114,109 @@ function openPage(page) {
 const today = "2026-11-25";
 const messages = (filter = {}) => sent.filter((m) => Object.entries(filter).every(([k, v]) => (k in m ? m[k] === v : m.data?.[k] === v)));
 const problem = (slug, title, extra = {}) => ({ path: `/problems/${slug}/description/`, titleSlug: slug, title, ...extra });
+async function readFor(tab, ms) {
+  // stay active: interact every 5 minutes
+  for (let left = ms; left > 0; left -= 300_000) { tab.interact(); await advance(Math.min(left, 300_000)); }
+}
 
 // ─── scenarios (run in order; they share one tab) ─────────────────────────────
 const tab = openPage(problem("two-sum", "1. Two Sum"));
 await flush();
 
-test("opening a problem starts a per-day record keyed by slug", () => {
-  const m = messages({ event: "problem_opened" })[0];
-  assert.ok(m, "no problem_opened event");
-  assert.equal(m.data.problem_name, "two-sum");
-  assert.equal(m.data.problem_title, "1. Two Sum");
-  assert.equal(m.data.difficulty, "easy");
-  assert.deepEqual(m.data.tags, ["array"]);
-  assert.equal(m.data.session_id, `session_${today}`);
-  assert.equal(m.data.time_taken, 0);
+test("reading a problem, even for 10 minutes, records nothing", async () => {
+  await readFor(tab, 10 * 60_000);
+  assert.deepEqual(sent, []);
+  const s = tab.popup();
+  assert.equal(s.attempted, false);
+  assert.equal(Math.round(s.activeMs / 1000), 600, "reading time is still measured");
 });
 
-test("active time accumulates while visible", async () => {
-  tab.interact();
-  await advance(120_000);
-  assert.equal(tab.seconds(), 120);
+test("a few stray characters in the editor don't count", async () => {
+  tab.typeCode(5);
+  assert.deepEqual(sent, []);
+  assert.equal(tab.popup().attempted, false);
 });
 
-test("time while the tab is hidden is not counted", async () => {
-  tab.setVisible(false);
-  await advance(60_000);
-  tab.setVisible(true);
-  assert.equal(tab.seconds(), 120);
+test("code typed for a different problem is ignored", async () => {
+  tab.typeCode(50, "some-other-problem");
+  assert.deepEqual(sent, []);
 });
 
-test("an accepted submission sends one final record with the time at acceptance", async () => {
-  tab.submit("s1", false);
+test("writing code makes it attempted; the first record includes the reading time", async () => {
+  tab.typeCode(6); // 5 + 6 = 11 characters ≥ 10
+  const [m] = sent;
+  assert.equal(sent.length, 1);
+  assert.equal(m.event, "code_edited");
+  assert.deepEqual(
+    [m.data.problem_name, m.data.problem_title, m.data.code_edited, m.data.attempts, m.data.status, m.data.session_id],
+    ["two-sum", "1. Two Sum", true, 0, "in_progress", `session_${today}`]
+  );
+  assert.ok(m.data.time_taken >= 600, `time ${m.data.time_taken}`);
+  assert.equal(tab.popup().attempted, true);
+});
+
+test("a submission is counted once, however it's reported", async () => {
+  sent = [];
+  tab.submit(1001, "WA");
+  tab.post({ type: "SUBMIT", slug: "two-sum", submissionId: "1001" });            // reported again
+  tab.post({ type: "GRAPHQL", data: { data: { submitCode: { submissionId: 1001 } } } }); // and as a number via GraphQL
+  assert.equal(tab.popup().attempts, 1);
+  assert.equal(messages({ event: "submission_attempt" }).length, 1);
+});
+
+test("a submit for a different problem is ignored", async () => {
+  tab.submit(2002, "WA", "add-two-numbers");
+  assert.equal(tab.popup().attempts, 1);
+});
+
+test("an accepted submission sends one final record with the right attempts", async () => {
   await advance(30_000);
   sent = [];
-  tab.submit("s2", true);
+  tab.submit(1002, "AC");
   await flush();
   const final = messages({ type: "LEETFLOW_FLUSH", final: true });
   assert.equal(final.length, 1);
-  assert.deepEqual([final[0].data.status, final[0].data.attempts, final[0].data.time_taken], ["accepted", 2, 150]);
+  assert.deepEqual([final[0].data.status, final[0].data.attempts, final[0].data.code_edited], ["accepted", 2, true]);
   assert.ok(final[0].data.completed_at);
 });
 
 test("after acceptance: timer stops, nothing more is sent, later submits aren't attempts", async () => {
-  const completedAt = messages({ type: "LEETFLOW_FLUSH", final: true })[0].data.completed_at;
+  const time = tab.seconds();
   sent = [];
   tab.interact();
   await advance(11 * 60_000);
-  tab.submit("s3", true);
+  tab.submit(1003, "AC");
+  tab.typeCode(40);
   await flush();
   assert.equal(sent.length, 0, `unexpected: ${JSON.stringify(sent.map((m) => m.event || m.type))}`);
-  const s = tab.popup();
-  assert.deepEqual([Math.round(s.activeMs / 1000), s.attempts, s.isTracking], [150, 2, false]);
-  assert.equal(store[`lf_visit_${today}_two-sum`].completedAt, completedAt);
+  assert.deepEqual([tab.seconds(), tab.popup().attempts, tab.popup().isTracking], [time, 2, false]);
 });
 
 test("SPA navigation is detected, and the previous problem's title is never reused", async () => {
   sent = [];
-  // URL changes first; the old problem's title link is still on screen
-  tab.render({ path: "/problems/add-two-numbers/description/" });
+  tab.render({ path: "/problems/add-two-numbers/description/" }); // old title still on screen
   await advance(2500);
-  const opened = messages({ event: "problem_opened" });
-  assert.equal(opened.length, 1);
-  assert.equal(opened[0].data.problem_name, "add-two-numbers");
-  assert.equal(opened[0].data.problem_title, null);
-  // the new page finishes rendering
+  assert.deepEqual(sent, [], "opening alone sends nothing");
+  assert.deepEqual([tab.popup().problemName, tab.popup().problemTitle], ["add-two-numbers", ""]);
   tab.render({ titleSlug: "add-two-numbers", title: "2. Add Two Numbers", difficulty: "medium" });
   await advance(3000);
-  assert.equal(tab.popup().problemTitle, "2. Add Two Numbers");
-  assert.equal(tab.popup().difficulty, "medium");
+  assert.deepEqual([tab.popup().problemTitle, tab.popup().difficulty], ["2. Add Two Numbers", "medium"]);
 });
 
-test("switching tabs within a problem is not a new problem", async () => {
+test("switching tabs within a problem keeps the same visit", async () => {
+  tab.typeCode(12);
+  assert.equal(messages({ event: "code_edited" }).length, 1);
   sent = [];
   tab.render({ path: "/problems/add-two-numbers/submissions/" });
   await advance(3000);
-  assert.equal(messages({ event: "problem_opened" }).length, 0);
+  assert.deepEqual(sent, []);
+  assert.equal(tab.popup().attempted, true);
 });
 
 test("time away from the keyboard for 30+ minutes is not counted", async () => {
   tab.interact();
   const before = tab.seconds();
-  await advance(40 * 60_000);   // away for 40 minutes
+  await advance(40 * 60_000);
   tab.interact();
   assert.equal(tab.seconds(), before);
 });
@@ -205,69 +229,85 @@ test("thinking without input for under 30 minutes is counted", async () => {
   assert.equal(tab.seconds(), before + 20 * 60);
 });
 
-test("leaving an unsolved problem after enough time records it as failed", async () => {
-  const time = tab.seconds();
+test("leaving an attempted but unsolved problem records it as failed (no minimum time)", async () => {
   sent = [];
   tab.render({ path: "/problemset/", titleSlug: null, title: null });
   await advance(1500);
   const final = messages({ type: "LEETFLOW_FLUSH", final: true });
   assert.equal(final.length, 1);
-  assert.equal(final[0].data.status, "failed");
-  assert.equal(final[0].data.problem_title, "2. Add Two Numbers");
-  assert.ok(Math.abs(final[0].data.time_taken - time) <= 2);
+  assert.deepEqual([final[0].data.status, final[0].data.code_edited, final[0].data.attempts], ["failed", true, 0]);
   assert.equal(store[`lf_visit_${today}_add-two-numbers`].status, "in_progress", "saved progress stays resumable");
 });
 
-test("coming back the same day resumes the same record", async () => {
+test("reading a problem for a long time and leaving records nothing", async () => {
+  tab.render(problem("just-reading", "5. Just Reading"));
+  await advance(2000);
   sent = [];
-  tab.render(problem("add-two-numbers", "2. Add Two Numbers"));
+  await readFor(tab, 15 * 60_000);
+  tab.render({ path: "/problemset/", titleSlug: null, title: null });
+  await advance(1500);
+  assert.deepEqual(sent, []);
+});
+
+test("submitting untouched starter code still counts as an attempt", async () => {
+  tab.render(problem("starter-only", "6. Starter Only"));
+  await advance(2000);
+  sent = [];
+  tab.submit(3001, "WA");
+  const [m] = messages({ event: "submission_attempt" });
+  assert.deepEqual([m.data.problem_name, m.data.attempts, m.data.code_edited], ["starter-only", 1, false]);
+  tab.render({ path: "/problemset/", titleSlug: null, title: null });
+  await advance(1500);
+  assert.equal(messages({ type: "LEETFLOW_FLUSH", final: true })[0].data.status, "failed");
+});
+
+test("coming back the same day resumes the record and doesn't recount old submissions", async () => {
+  sent = [];
+  tab.render(problem("starter-only", "6. Starter Only"));
   await advance(2000);
   const opened = messages({ event: "problem_opened" })[0];
-  assert.equal(opened.data.status, "in_progress");
-  assert.equal(opened.data.session_id, `session_${today}`);
-  assert.ok(opened.data.time_taken >= 20 * 60, `resumed time ${opened.data.time_taken}`);
+  assert.deepEqual([opened.data.attempts, opened.data.status], [1, "in_progress"]);
+  tab.submit(3001); // the same submission reported again after the reload
+  assert.equal(tab.popup().attempts, 1);
+  tab.submit(3002, "WA");
+  assert.equal(tab.popup().attempts, 2);
 });
 
 test("reopening a problem already accepted today doesn't track or send anything", async () => {
   sent = [];
   tab.render(problem("two-sum", "1. Two Sum"));
   await advance(5000);
-  tab.interact();
+  tab.typeCode(30);
   await advance(6 * 60_000);
   assert.equal(sent.filter((m) => m.data?.problem_name === "two-sum").length, 0);
   assert.equal(tab.popup().status, "accepted");
-  assert.equal(tab.seconds(), 150);
-});
-
-test("a short visit to an unsolved problem is discarded", async () => {
-  tab.render(problem("short-one", "3. Short One"));
-  await advance(2000);
-  tab.interact();
-  await advance(30_000);
-  sent = [];
-  tab.render({ path: "/problemset/", titleSlug: null, title: null });
-  await advance(1500);
-  assert.equal(messages({ final: true }).length, 0);
 });
 
 test("missing metadata is filled in before a record is sent", async () => {
   tab.render(problem("late-render", "", { difficulty: null, tags: [] }));
   await advance(2000);
   assert.equal(tab.popup().difficulty, "unknown");
-  tab.render({ title: "6. Late Render", difficulty: "hard", tags: ["Graph"] });
-  tab.interact();
+  tab.render({ title: "7. Late Render", difficulty: "hard", tags: ["Graph"] });
   sent = [];
-  await advance(5 * 60_000 + 1000); // periodic flush
-  const periodic = messages({ type: "LEETFLOW_FLUSH", final: false }).at(-1);
-  assert.deepEqual([periodic.data.problem_title, periodic.data.difficulty, periodic.data.tags], ["6. Late Render", "hard", ["graph"]]);
-  assert.equal(periodic.data.status, "in_progress");
+  tab.typeCode(12);
+  const [m] = messages({ event: "code_edited" });
+  assert.deepEqual([m.data.problem_title, m.data.difficulty, m.data.tags], ["7. Late Render", "hard", ["graph"]]);
 });
 
-test("reloading the page continues the day's time instead of starting over", async () => {
+test("periodic flushes send in_progress snapshots once attempted", async () => {
+  sent = [];
+  tab.interact();
+  await advance(5 * 60_000 + 1000);
+  const periodic = messages({ type: "LEETFLOW_FLUSH", final: false });
+  assert.equal(periodic.length, 1);
+  assert.deepEqual([periodic[0].data.status, periodic[0].data.code_edited], ["in_progress", true]);
+});
+
+test("reloading keeps both the day's time and the attempted state", async () => {
   tab.render(problem("reload-me", "4. Reload Me"));
   await advance(2000);
-  tab.interact();
-  await advance(200_000);
+  tab.typeCode(12);
+  await readFor(tab, 200_000);
   tab.interact();
   tab.close();
   await flush();
@@ -275,11 +315,26 @@ test("reloading the page continues the day's time instead of starting over", asy
   const reloaded = openPage(problem("reload-me", "4. Reload Me"));
   await flush();
   const opened = messages({ event: "problem_opened" })[0];
+  assert.equal(opened.data.code_edited, true);
   assert.ok(opened.data.time_taken >= 200, `time after reload ${opened.data.time_taken}`);
-  reloaded.interact();
-  await advance(60_000);
-  assert.ok(reloaded.seconds() >= 260);
   reloaded.close();
+});
+
+test("reading time before a reload still counts once coding starts", async () => {
+  const first = openPage(problem("read-then-code", "8. Read Then Code"));
+  await flush();
+  await readFor(first, 120_000);
+  first.interact();
+  first.close();
+  await flush();
+  sent = [];
+  const second = openPage(problem("read-then-code", "8. Read Then Code"));
+  await flush();
+  assert.deepEqual(sent, [], "still only read");
+  second.typeCode(15);
+  const [m] = messages({ event: "code_edited" });
+  assert.ok(m.data.time_taken >= 120, `time ${m.data.time_taken}`);
+  second.close();
 });
 
 test("progress from previous days is pruned on load", async () => {
