@@ -45,12 +45,22 @@ const storage = {
   async get(keys) {
     if (keys === null) return clone(store);
     if (typeof keys === "string") return keys in store ? { [keys]: clone(store[keys]) } : {};
-    return {};
+    const out = {};
+    for (const [k, def] of Object.entries(keys)) out[k] = k in store ? clone(store[k]) : def;
+    return out;
   },
   async set(items) { Object.assign(store, clone(items)); },
   async remove(keys) { for (const k of [].concat(keys)) delete store[k]; },
 };
 let sent = [];
+
+// chrome.storage.onChanged listeners of open pages; setPaused() is what the
+// popup's tracking switch does.
+let changeListeners = [];
+function setPaused(paused) {
+  store.prefs = { ...(store.prefs ?? {}), paused };
+  for (const { fn } of changeListeners) fn({ prefs: { newValue: clone(store.prefs) } }, "local");
+}
 
 // ─── one LeetCode tab running content.js ──────────────────────────────────────
 // `page` describes what's rendered: the URL path, and which problem's title
@@ -82,7 +92,7 @@ function openPage(page) {
         sendMessage: (msg) => { sent.push(clone(msg)); return Promise.resolve(); },
         onMessage: { addListener: (fn) => { popupListener = fn; } },
       },
-      storage: { local: storage },
+      storage: { local: storage, onChanged: { addListener: (fn) => changeListeners.push({ owner, fn }) } },
     },
     ...timerApi(owner),
   });
@@ -106,7 +116,11 @@ function openPage(page) {
     },
     popup() { let out; popupListener({ type: "GET_CURRENT_SESSION" }, {}, (r) => { out = r; }); return out; },
     seconds() { return Math.round(tab.popup().activeMs / 1000); },
-    close() { win.dispatchEvent(new Event("beforeunload")); timers = timers.filter((t) => t.owner !== owner); },
+    close() {
+      win.dispatchEvent(new Event("beforeunload"));
+      timers = timers.filter((t) => t.owner !== owner);
+      changeListeners = changeListeners.filter((l) => l.owner !== owner);
+    },
   };
   return tab;
 }
@@ -344,4 +358,44 @@ test("progress from previous days is pruned on load", async () => {
   assert.ok(!("lf_visit_2026-11-20_old" in store));
   assert.ok(`lf_visit_${today}_two-sum` in store);
   p.close();
+});
+
+test("pausing stops tracking like leaving the page; resuming picks the problem up again", async () => {
+  sent = [];
+  const t = openPage(problem("pause-me", "9. Pause Me"));
+  await flush();
+  t.typeCode(15);
+  await readFor(t, 120_000);
+  setPaused(true);
+  await flush();
+  assert.equal(t.popup().problemName, "", "the popup sees no active problem");
+  assert.equal(messages({ type: "LEETFLOW_FLUSH", final: true }).at(-1).data.problem_name, "pause-me");
+
+  sent = [];
+  t.typeCode(30);
+  t.submit(901, "WA");
+  await advance(60_000);
+  assert.deepEqual(sent, [], "nothing is recorded while paused");
+
+  setPaused(false);
+  await flush();
+  const s = t.popup();
+  assert.equal(s.problemName, "pause-me");
+  assert.equal(s.attempts, 0, "the submission made while paused wasn't counted");
+  assert.ok(Math.round(s.activeMs / 1000) >= 120, `time from before the pause is kept (${Math.round(s.activeMs / 1000)}s)`);
+  t.close();
+});
+
+test("a problem opened while paused records nothing", async () => {
+  setPaused(true);
+  sent = [];
+  const t = openPage(problem("while-paused", "10. While Paused"));
+  await flush();
+  t.typeCode(30);
+  t.submit(902, "AC");
+  await advance(60_000);
+  assert.deepEqual(sent, []);
+  assert.equal(t.popup().problemName, "");
+  t.close();
+  delete store.prefs;
 });

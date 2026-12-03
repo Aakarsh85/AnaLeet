@@ -332,3 +332,74 @@ test("solving yesterday then today extends the streak", async () => {
   const s = await send({ type: "GET_STATS" });
   assert.deepEqual([s.todaySolved, s.streak, s.totalSolved], [1, 3, 4]);
 });
+
+// ─── popup: account summary, settings, daily goal ─────────────────────────────
+test("GET_SUMMARY when signed out shows this device's numbers", async () => {
+  reset();
+  store.stats = { totalSolved: 5, todaySolved: 2, streak: 3, lastSolveDate: day() };
+  const s = await send({ type: "GET_SUMMARY" });
+  assert.deepEqual([s.signedIn, s.reconnect, s.todaySolved, s.streak, s.dailyGoal, s.week], [false, false, 2, 3, 3, null]);
+  assert.equal(fetchCalls.length, 0);
+});
+
+test("GET_SUMMARY when signed in reads the account's solves and profile, and caches them", async () => {
+  reset();
+  signedIn();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  restResponder = (call) =>
+    call.url.includes("/rest/v1/profiles")
+      ? { ok: true, json: [{ display_name: "coder-abc123", daily_goal: 5, public_id: "pid" }] }
+      : { ok: true, json: [{ problem_name: "two-sum", started_at: new Date().toISOString() }, { problem_name: "lru", started_at: yesterday.toISOString() }] };
+  const s = await send({ type: "GET_SUMMARY" });
+  assert.deepEqual(
+    [s.signedIn, s.todaySolved, s.streak, s.totalSolved, s.dailyGoal, s.displayName, s.publicId, s.week.length],
+    [true, 1, 2, 2, 5, "coder-abc123", "pid", 7]
+  );
+  assert.equal(store.summary.userId, "user-1");
+  assert.match(fetchCalls.find((c) => c.url.includes("/rest/v1/problems")).url, /status=eq\.accepted/);
+});
+
+test("GET_SUMMARY falls back to the cached numbers when the account can't be reached", async () => {
+  reset();
+  signedIn();
+  store.summary = { userId: "user-1", todaySolved: 4, streak: 9, week: [], dailyGoal: 3 };
+  restResponder = () => ({ ok: false, body: "offline" });
+  const s = await send({ type: "GET_SUMMARY" });
+  assert.deepEqual([s.signedIn, s.stale, s.todaySolved, s.streak], [true, true, 4, 9]);
+});
+
+test("SET_DAILY_GOAL saves on this device, and on the profile when signed in", async () => {
+  reset();
+  assert.deepEqual(await send({ type: "SET_DAILY_GOAL", goal: 0 }), { ok: false });
+  assert.deepEqual(await send({ type: "SET_DAILY_GOAL", goal: 4 }), { ok: true, synced: false });
+  assert.equal(store.prefs.dailyGoal, 4);
+  signedIn();
+  assert.deepEqual(await send({ type: "SET_DAILY_GOAL", goal: 6 }), { ok: true, synced: true });
+  const patch = fetchCalls.find((c) => c.url.includes("/rest/v1/profiles?user_id=eq.user-1"));
+  assert.deepEqual(patch.body, { daily_goal: 6 });
+});
+
+test("SET_PREFS keeps only valid settings", async () => {
+  reset();
+  const prefs = await send({ type: "SET_PREFS", prefs: { theme: "light", paused: true, dailyGoal: 999, other: 1 } });
+  assert.deepEqual(prefs, { theme: "light", paused: true, dailyGoal: 3 });
+  await send({ type: "SET_PREFS", prefs: { theme: "neon", paused: "yes" } });
+  assert.deepEqual(store.prefs, { theme: "light", paused: true, dailyGoal: 3 });
+});
+
+test("signing out forgets the cached account numbers", async () => {
+  reset();
+  signedIn();
+  store.summary = { userId: "user-1", todaySolved: 1 };
+  await send({ type: "CLEAR_SESSION" });
+  assert.equal("summary" in store, false);
+  assert.equal("session" in store, false);
+});
+
+test("a successful sync records when it happened", async () => {
+  reset();
+  signedIn();
+  await send({ type: "LEETFLOW_FLUSH", final: true, data: record() });
+  assert.ok(Date.now() - store.lastSyncAt < 5000);
+});

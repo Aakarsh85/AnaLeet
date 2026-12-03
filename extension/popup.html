@@ -1,142 +1,211 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8"/>
-  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
   <title>LeetFlow</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+  <script src="theme-init.js"></script>
   <link href="popup.css" rel="stylesheet"/>
 </head>
 <body>
 
+  <!-- Icons (stroke icons, 24×24) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4"/><path d="m12 14 3-3"/><circle cx="12" cy="14" r="8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+    <symbol id="i-login" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
+    <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M5.78 5.78A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.31-.19"/><path d="M21.53 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7 7 0 0 0 10 5.07"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  </svg>
+
   <!-- Header -->
   <header class="header">
-    <div class="header-logo">
-      <div class="header-logo-icon">
-        <span class="material-symbols-outlined header-logo-symbol" style="font-variation-settings: 'FILL' 1;">code</span>
-      </div>
-      <h1 class="header-title">LeetFlow</h1>
+    <div id="brand" class="brand">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="14" fill="#568dff"/>
+        <path d="M24 21 L13 32 L24 43 M40 21 L51 32 L40 43 M35.5 17 L28.5 47" fill="none" stroke="#002661" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand-name">LeetFlow</span>
     </div>
+    <button id="back-btn" class="back-btn hidden" type="button">
+      <svg class="icon"><use href="#i-back"/></svg>
+      <span>Settings</span>
+    </button>
     <div class="header-actions">
-      <button id="btn-history" class="header-btn" title="Open Dashboard">
-        <span class="material-symbols-outlined">leaderboard</span>
+      <button id="btn-dashboard" class="icon-btn" type="button" title="Open dashboard" aria-label="Open dashboard">
+        <svg class="icon"><use href="#i-chart"/></svg>
       </button>
-      <button id="btn-settings" class="header-btn" title="Settings">
-        <span class="material-symbols-outlined">settings</span>
+      <button id="btn-settings" class="icon-btn" type="button" title="Settings" aria-label="Settings">
+        <svg class="icon"><use href="#i-settings"/></svg>
       </button>
     </div>
   </header>
 
-  <!-- Not on LeetCode notice -->
-  <div id="no-problem" class="no-problem hidden">
-    <div class="no-problem-icon-wrap">
-      <span class="material-symbols-outlined no-problem-icon">code_off</span>
+  <!-- Home -->
+  <main id="home" class="view">
+
+    <div id="banner" class="banner hidden" role="status">
+      <svg class="icon banner-icon"><use id="banner-icon" href="#i-info"/></svg>
+      <div class="banner-text">
+        <strong id="banner-title"></strong>
+        <span id="banner-desc"></span>
+      </div>
+      <button id="banner-action" class="banner-btn" type="button"></button>
     </div>
-    <p class="no-problem-title">No active problem</p>
-    <p class="no-problem-desc">Open a LeetCode problem page to start tracking.</p>
-    <a id="goto-leetcode" href="https://leetcode.com/problemset/" target="_blank" class="browse-btn">
-      Browse Problems
+
+    <!-- Current problem (only on a LeetCode problem page) -->
+    <section id="session-card" class="card session hidden" aria-label="Current problem">
+      <div class="session-top">
+        <span id="live-badge" class="live"><span class="live-dot"></span><span id="live-label">Live</span></span>
+        <span id="session-state" class="state-chip"></span>
+      </div>
+      <div class="timer" aria-label="Active time">
+        <span id="timer-min">00</span><small>m</small>
+        <span id="timer-sec">00</span><small>s</small>
+      </div>
+      <div class="session-problem">
+        <span id="problem-name" class="problem-name">–</span>
+        <span id="difficulty-badge" class="diff"></span>
+      </div>
+      <p id="session-note" class="session-note"></p>
+    </section>
+
+    <a id="idle-hint" class="idle-hint hidden" href="https://leetcode.com/problemset/" target="_blank" rel="noreferrer">
+      <svg class="icon"><use href="#i-code"/></svg>
+      <span class="idle-hint-text">Open a problem to start the timer</span>
+      <span class="idle-hint-cta">Browse</span>
     </a>
-  </div>
 
-  <!-- Main tracking UI -->
-  <main id="tracking-ui" class="tracking-ui">
+    <!-- Today -->
+    <section class="stats">
+      <div class="card stat">
+        <div class="stat-head"><svg class="icon stat-icon goal"><use href="#i-target"/></svg>Today's goal</div>
+        <div class="stat-value"><span id="today-solved">0</span><span class="stat-of">/ <span id="daily-goal">3</span></span></div>
+        <div class="bar"><div id="goal-bar" class="bar-fill"></div></div>
+        <div id="goal-note" class="stat-note"></div>
+      </div>
+      <div class="card stat">
+        <div class="stat-head"><svg class="icon stat-icon streak"><use href="#i-flame"/></svg>Streak</div>
+        <div class="stat-value"><span id="streak-count">0</span><span id="streak-unit" class="stat-of">days</span></div>
+        <div id="streak-note" class="stat-note"></div>
+      </div>
+    </section>
 
-    <!-- Current Session Card -->
-    <div class="session-card glass-panel">
-      <div class="live-badge" id="live-badge">
-        <span class="live-dot"></span>
-        <span class="live-label">Live Tracking</span>
+    <!-- Last 7 days (signed in) -->
+    <section id="week-card" class="card week hidden" aria-label="Solved in the last 7 days">
+      <div class="week-head">
+        <span>Last 7 days</span>
+        <span id="total-solved" class="week-total"></span>
       </div>
-      <div class="session-info">
-        <span class="section-label">Current Session</span>
-        <div class="timer-row">
-          <span id="timer-min" class="timer-digits">00</span>
-          <span class="timer-unit">m</span>
-          <span id="timer-sec" class="timer-digits timer-sec-offset">00</span>
-          <span class="timer-unit">s</span>
-        </div>
-      </div>
-      <div class="session-footer">
-        <div class="problem-chip">
-          <span class="material-symbols-outlined problem-chip-icon">target</span>
-          <span id="problem-name" class="problem-chip-name">–</span>
-          <span id="difficulty-badge" class="difficulty-badge"></span>
-        </div>
-        <div id="status-icon" class="status-icon">
-          <span class="material-symbols-outlined status-icon-symbol">hourglass_empty</span>
-        </div>
-      </div>
-    </div>
+      <div id="week-bars" class="week-bars"></div>
+    </section>
 
-    <!-- Today's Stats -->
-    <div class="stats-grid">
-      <div class="stat-card glass-panel">
-        <span class="section-label">Today's Progress</span>
-        <div class="stat-body">
-          <div id="today-solved" class="stat-number">0</div>
-          <div class="stat-sublabel">Problems Solved</div>
-        </div>
-        <div class="progress-track">
-          <div id="progress-bar" class="progress-fill" style="width:0%"></div>
-        </div>
-      </div>
-      <div class="stat-card glass-panel">
-        <span class="section-label">Streak</span>
-        <div class="stat-body">
-          <div class="stat-number stat-streak-row">
-            <span class="material-symbols-outlined streak-fire" style="font-variation-settings:'FILL' 1;">local_fire_department</span>
-            <span id="streak-count">0</span>
-          </div>
-          <div class="stat-sublabel">Day streak</div>
-        </div>
-        <div class="streak-trend">
-          <span class="material-symbols-outlined streak-trend-icon">trending_up</span>
-          <span id="streak-label">Keep it up!</span>
-        </div>
-      </div>
-    </div>
+    <section class="card insight">
+      <svg class="icon insight-icon"><use href="#i-sparkles"/></svg>
+      <p id="insight-text">&nbsp;</p>
+    </section>
 
-    <!-- Smart Insight Banner -->
-    <div class="insight-banner">
-      <div class="insight-blur"></div>
-      <div class="insight-icon-wrap">
-        <span class="material-symbols-outlined insight-icon">auto_awesome</span>
-      </div>
-      <div class="insight-content">
-        <h4 class="insight-title">Tip</h4>
-        <p id="insight-text" class="insight-text">Loading…</p>
-      </div>
-    </div>
-
-    <!-- Footer Actions -->
-    <div class="footer-actions">
-      <a id="open-dashboard" href="#" target="_blank" class="dashboard-btn glow-active">
-        <span class="material-symbols-outlined dashboard-btn-icon" style="font-variation-settings:'FILL' 1;">open_in_new</span>
-        <span class="dashboard-btn-label">Open Dashboard</span>
+    <div class="footer">
+      <a id="open-dashboard" class="primary-btn" href="#" target="_blank" rel="noreferrer">
+        <svg class="icon"><use href="#i-external"/></svg>
+        Open dashboard
       </a>
-      <button id="sync-btn" title="Force sync to Supabase" class="sync-btn glass-panel">
-        <span class="material-symbols-outlined">sync</span>
+      <button id="sync-btn" class="icon-btn outline" type="button" title="Sync now" aria-label="Sync now">
+        <svg class="icon"><use href="#i-sync"/></svg>
       </button>
     </div>
-
+    <p id="sync-status" class="sync-status" aria-live="polite"></p>
   </main>
 
-  <!-- Settings panel (hidden) -->
-  <div id="settings-panel" class="settings-panel hidden">
-    <h2 class="settings-title">Settings</h2>
-    <div>
-      <label class="settings-label" for="daily-goal-input">Daily Goal (problems)</label>
-      <input id="daily-goal-input" type="number" min="1" max="50" value="5" class="settings-input"/>
-    </div>
-    <div class="settings-auth-section">
-      <p class="settings-label">Auth Status</p>
-      <div id="auth-status" class="auth-status">Checking…</div>
-    </div>
-    <button id="save-settings" class="save-btn">Save Settings</button>
-    <button id="back-btn" class="back-btn">← Back</button>
-  </div>
+  <!-- Settings -->
+  <main id="settings" class="view hidden">
+
+    <section class="card account">
+      <div id="avatar" class="avatar">?</div>
+      <div class="account-info">
+        <strong id="account-name">Not signed in</strong>
+        <span id="account-email">Sign in on the dashboard to sync</span>
+      </div>
+      <a id="account-action" class="small-btn" href="#" target="_blank" rel="noreferrer">Sign in</a>
+    </section>
+
+    <section class="group">
+      <h2 class="group-title">Daily goal</h2>
+      <div class="card row">
+        <div class="row-text">
+          <strong>Problems per day</strong>
+          <span id="goal-hint">Saved on this device</span>
+        </div>
+        <div class="stepper">
+          <button id="goal-minus" type="button" aria-label="Lower daily goal">−</button>
+          <span id="goal-value" aria-live="polite">3</span>
+          <button id="goal-plus" type="button" aria-label="Raise daily goal">+</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2 class="group-title">Appearance</h2>
+      <div class="segmented" role="radiogroup" aria-label="Theme">
+        <button type="button" role="radio" data-theme-option="light"><svg class="icon"><use href="#i-sun"/></svg>Light</button>
+        <button type="button" role="radio" data-theme-option="dark"><svg class="icon"><use href="#i-moon"/></svg>Dark</button>
+        <button type="button" role="radio" data-theme-option="system"><svg class="icon"><use href="#i-monitor"/></svg>System</button>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2 class="group-title">Tracking</h2>
+      <div class="card tracking">
+        <label class="row toggle-row" for="tracking-toggle">
+          <span class="row-text">
+            <strong>Track LeetCode problems</strong>
+            <span id="tracking-hint">On — time and submissions are recorded</span>
+          </span>
+          <span class="switch">
+            <input id="tracking-toggle" type="checkbox" role="switch"/>
+            <span class="slider"></span>
+          </span>
+        </label>
+        <ul class="features">
+          <li><svg class="icon"><use href="#i-timer"/></svg><span>Active time only — breaks over 30 min don't count</span></li>
+          <li><svg class="icon"><use href="#i-check"/></svg><span>Submissions and Accepted verdicts, counted once</span></li>
+          <li><svg class="icon"><use href="#i-code"/></svg><span>Saved once you write code or submit, not by reading</span></li>
+          <li><svg class="icon"><use href="#i-sync"/></svg><span>Syncs on Accepted, otherwise every 5 minutes</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2 class="group-title">Sync</h2>
+      <div class="card row">
+        <div class="row-text">
+          <strong id="sync-title">—</strong>
+          <span id="sync-detail"></span>
+        </div>
+        <button id="sync-now" class="small-btn" type="button">Sync now</button>
+      </div>
+    </section>
+
+    <footer class="about">
+      <span>LeetFlow <span id="version"></span></span>
+      <span class="about-links">
+        <a id="link-guide" href="#" target="_blank" rel="noreferrer">Setup guide</a>
+        <a id="link-dashboard" href="#" target="_blank" rel="noreferrer">Dashboard</a>
+      </span>
+    </footer>
+  </main>
 
   <script type="module" src="popup.js"></script>
 </body>

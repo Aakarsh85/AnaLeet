@@ -15,6 +15,10 @@
  * Only attempted problems are recorded: you typed code in the solution editor
  * (at least CODE_EDIT_THRESHOLD characters) or submitted. Reading a problem,
  * however long, records nothing. `attempts` counts distinct submissions.
+ *
+ * Tracking can be paused from the popup (prefs.paused in chrome.storage).
+ * Pausing ends the current visit exactly like leaving the page; resuming
+ * picks the problem up again, with today's saved progress.
  */
 
 (function () {
@@ -520,9 +524,34 @@
     state = initialState();
   }
 
+  // ─── Pause / resume (popup setting) ─────────────────────────────────────────
+  let paused = false;
+  const pausedLoaded = (async () => {
+    try {
+      const { prefs } = await chrome.storage.local.get({ prefs: {} });
+      paused = prefs?.paused === true;
+    } catch (_) {}
+  })();
+
+  try {
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if (area !== "local" || !changes.prefs || !isContextValid()) return;
+      const next = changes.prefs.newValue?.paused === true;
+      if (next === paused) return;
+      paused = next;
+      if (paused) {
+        endVisit(); // saves progress, as if the user left the page
+      } else if (currentSlug) {
+        init(currentSlug);
+      }
+    });
+  } catch (_) {}
+
   // ─── Init ───────────────────────────────────────────────────────────────────
   async function init(slug) {
     const token = ++initToken;
+    await pausedLoaded;
+    if (token !== initToken || paused) return;
     const day = localDateKey();
     const visitKey = `${VISIT_KEY_PREFIX}${day}_${slug}`;
     const saved = await loadVisit(visitKey);

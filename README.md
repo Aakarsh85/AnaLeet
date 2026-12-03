@@ -108,6 +108,20 @@ picks it up automatically; signing out of the dashboard signs the extension out 
 > to that address and add `http://localhost:5173/*` to the `auth-bridge.js` matches in
 > `manifest.json`, then reload the extension.
 
+**The popup**
+
+Click the LeetFlow icon in Chrome's toolbar (pin it from the puzzle-piece menu):
+
+- **On a LeetCode problem:** a live timer for the problem, its difficulty, and whether
+  it's being recorded yet (*Reading* → *Coding* → *N submissions* → *Accepted*).
+- **Always:** today's progress towards your daily goal, your streak, the last 7 days and
+  a practice tip. Signed in, these are your account's numbers, the same as the
+  dashboard's (solves from other computers included); signed out, this device's.
+- **Settings** (gear icon): your account, the daily goal (shared with the dashboard's
+  *Today's goal*), Light / Dark / System appearance, a switch to pause tracking, and
+  sync status with a **Sync now** button. While tracking is paused the toolbar icon
+  shows **OFF**.
+
 ---
 
 ## Part 3 — Set up the Dashboard
@@ -326,8 +340,11 @@ leetflow/
 │   ├── injected.js          # Reads LeetCode's network responses (runs in MAIN world)
 │   ├── background.js        # Queues records, syncs, manages the auth session
 │   ├── auth-bridge.js       # Shares the sign-in session with the dashboard
-│   ├── popup.html/js/css    # Extension popup — live timer and today's stats
-│   └── icons/               # 16px, 48px, 128px PNGs
+│   ├── popup.html/js/css    # Extension popup — live timer, today's stats, settings
+│   ├── summary.js           # Popup numbers (today, streak, last 7 days) — shared, tested
+│   ├── theme-init.js        # Applies the popup theme before it's drawn
+│   ├── fonts/               # Inter, bundled (no requests to Google from the popup)
+│   └── icons/               # 16, 32, 48, 128px PNGs (+ SVG source)
 │
 ├── dashboard/
 │   ├── scripts/
@@ -407,8 +424,9 @@ symbol name as the `icon` string.
 ## Troubleshooting
 
 **Extension isn't tracking problems**
-→ Make sure you're signed in to the dashboard at the address in `config.js`. Open the
-popup's settings to see whether it's signed in, and use the sync button to sync now.
+→ If the toolbar icon shows **OFF**, tracking is paused: click **Resume** in the popup.
+Otherwise make sure you're signed in to the dashboard at the address in `config.js`. Open
+the popup's settings to see whether it's signed in, and use **Sync now** to sync.
 
 **Dashboard shows "Error loading data"**
 → Check your `.env` file has both `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`

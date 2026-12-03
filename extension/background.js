@@ -4,6 +4,7 @@
  */
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY, DASHBOARD_URL } from "./config.js";
+import { buildSummary, isValidGoal, DEFAULT_DAILY_GOAL, THEMES } from "./summary.js";
 
 const EXPECTED_TOKEN_ISSUER = `${SUPABASE_URL}/auth/v1`;
 const DASHBOARD_ORIGIN = new URL(DASHBOARD_URL).origin;
@@ -49,6 +50,43 @@ function createMutex() {
 const withQueueLock = createMutex();
 const withStatsLock = createMutex();
 const withSessionLock = createMutex();
+const withPrefsLock = createMutex();
+
+// ─── Preferences (popup settings) ─────────────────────────────────────────────
+// theme: popup appearance; paused: content.js records nothing while true;
+// dailyGoal: used when signed out (signed in, the profile's daily_goal wins).
+const DEFAULT_PREFS = { theme: "dark", paused: false, dailyGoal: DEFAULT_DAILY_GOAL };
+
+async function getPrefs() {
+  const { prefs } = await chrome.storage.local.get({ prefs: {} });
+  return { ...DEFAULT_PREFS, ...prefs };
+}
+
+// Applies only known keys with valid values.
+function updatePrefs(patch = {}) {
+  return withPrefsLock(async () => {
+    const prefs = await getPrefs();
+    if (THEMES.includes(patch.theme)) prefs.theme = patch.theme;
+    if (typeof patch.paused === "boolean") prefs.paused = patch.paused;
+    if (isValidGoal(patch.dailyGoal)) prefs.dailyGoal = patch.dailyGoal;
+    await chrome.storage.local.set({ prefs });
+    return prefs;
+  });
+}
+
+// "OFF" on the toolbar icon while tracking is paused, so it's never forgotten.
+function showPausedState(paused) {
+  try {
+    chrome.action?.setBadgeText({ text: paused ? "OFF" : "" })?.catch?.(() => {});
+    chrome.action?.setBadgeBackgroundColor({ color: "#6b7280" })?.catch?.(() => {});
+    chrome.action?.setTitle({ title: paused ? "LeetFlow — tracking paused" : "LeetFlow" })?.catch?.(() => {});
+  } catch (_) {}
+}
+
+getPrefs().then((prefs) => showPausedState(prefs.paused)).catch(() => {});
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area === "local" && changes.prefs) showPausedState(changes.prefs.newValue?.paused === true);
+});
 
 // YYYY-MM-DD in the user's local time zone
 function localDateKey(date = new Date()) {
@@ -301,6 +339,7 @@ async function syncOnce() {
     await setQueue(remaining);
     console.log(`[LeetFlow] Synced ${synced} records, discarded ${discarded} short records`);
   });
+  await chrome.storage.local.set({ lastSyncAt: Date.now() });
 }
 
 // Only one sync runs at a time. Requests that arrive while one is running are
@@ -360,6 +399,123 @@ function currentStats(stats) {
   };
 }
 
+// ─── Account summary (popup) ──────────────────────────────────────────────────
+// The popup shows the same numbers as the dashboard, read from the account
+// (so solves from other computers count too). The last result is cached so
+// the popup can draw instantly and still show something while offline.
+const PAGE_SIZE = 1000;
+const MAX_PAGES = 20;
+
+function restHeaders(token, extra = {}) {
+  return { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, ...extra };
+}
+
+async function fetchAcceptedRows(token) {
+  const rows = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const url =
+      `${SUPABASE_URL}/rest/v1/problems?select=problem_name,started_at&status=eq.accepted` +
+      `&order=started_at.desc&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`;
+    const res = await fetch(url, { headers: restHeaders(token) });
+    if (!res.ok) throw new Error(`problems request failed: ${await res.text()}`);
+    const batch = await res.json();
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
+// select=* so an older database without the newer profile columns still works.
+async function fetchOwnProfile(token, userId) {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?select=*&user_id=eq.${encodeURIComponent(userId)}`, {
+      headers: restHeaders(token),
+    });
+    if (!res.ok) return null;
+    const [row] = await res.json();
+    return row ?? null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function getSummary() {
+  const prefs = await getPrefs();
+  const pending = (await getQueue()).filter(isSyncable).length;
+  const { lastSyncAt, summary: cached } = await chrome.storage.local.get({ lastSyncAt: null, summary: null });
+  const base = { pending, lastSyncAt, paused: prefs.paused };
+
+  const stored = await getStoredSession();
+  const session = await getValidSession();
+  if (!session?.access_token || !session.user?.id) {
+    // Signed out (or the session could not be renewed): this device's counts.
+    const local = currentStats(await getStats());
+    return {
+      ...base,
+      signedIn: false,
+      reconnect: !!stored?.access_token,
+      dailyGoal: prefs.dailyGoal,
+      todaySolved: local.todaySolved ?? 0,
+      streak: local.streak ?? 0,
+      totalSolved: null,
+      week: null,
+    };
+  }
+
+  const userId = session.user.id;
+  try {
+    const [rows, profile] = await Promise.all([
+      fetchAcceptedRows(session.access_token),
+      fetchOwnProfile(session.access_token, userId),
+    ]);
+    const summary = {
+      ...buildSummary(rows),
+      userId,
+      email: session.user.email ?? null,
+      displayName: profile?.display_name ?? null,
+      publicId: profile?.public_id ?? null,
+      dailyGoal: isValidGoal(profile?.daily_goal) ? profile.daily_goal : prefs.dailyGoal,
+      fetchedAt: Date.now(),
+    };
+    await chrome.storage.local.set({ summary });
+    return { ...summary, ...base, signedIn: true };
+  } catch (err) {
+    console.warn("[LeetFlow] Couldn't load account stats", err?.message);
+    if (cached?.userId === userId) return { ...cached, ...base, signedIn: true, stale: true };
+    const local = currentStats(await getStats());
+    return {
+      ...base, signedIn: true, stale: true, userId, email: session.user.email ?? null,
+      dailyGoal: prefs.dailyGoal, todaySolved: local.todaySolved ?? 0, streak: local.streak ?? 0,
+      totalSolved: null, week: null,
+    };
+  }
+}
+
+// Saves the goal on this device and, when signed in, to the profile — the
+// same value the dashboard's "Today's goal" uses.
+async function setDailyGoal(goal) {
+  if (!isValidGoal(goal)) return { ok: false };
+  await updatePrefs({ dailyGoal: goal });
+
+  let synced = false;
+  const session = await getValidSession();
+  if (session?.access_token && session.user?.id) {
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?user_id=eq.${encodeURIComponent(session.user.id)}`, {
+        method: "PATCH",
+        headers: restHeaders(session.access_token, { "Content-Type": "application/json", Prefer: "return=minimal" }),
+        body: JSON.stringify({ daily_goal: goal }),
+      });
+      synced = res.ok;
+    } catch (_) {}
+    if (synced) {
+      const { summary } = await chrome.storage.local.get({ summary: null });
+      if (summary?.userId === session.user.id) await chrome.storage.local.set({ summary: { ...summary, dailyGoal: goal } });
+    }
+  }
+  return { ok: true, synced };
+}
+
 // ─── Alarm: periodic sync ─────────────────────────────────────────────────────
 // Create the alarm only if it doesn't exist: re-creating it every time the
 // service worker wakes up would restart the 5-minute countdown, and frequent
@@ -416,6 +572,21 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     return true;
   }
 
+  if (msg.type === "GET_SUMMARY") {
+    getSummary().then(respond, () => respond(null));
+    return true;
+  }
+
+  if (msg.type === "SET_PREFS") {
+    updatePrefs(msg.prefs).then(respond, () => respond(null));
+    return true;
+  }
+
+  if (msg.type === "SET_DAILY_GOAL") {
+    setDailyGoal(msg.goal).then(respond, () => respond({ ok: false }));
+    return true;
+  }
+
   if (msg.type === "GET_STATS") {
     getStats().then((s) => respond(currentStats(s)));
     return true;
@@ -446,7 +617,8 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   }
 
   if (msg.type === "CLEAR_SESSION") {
-    withSessionLock(() => chrome.storage.local.remove("session")).then(() => respond({ ok: true }));
+    // The cached account summary belongs to the signed-out user too.
+    withSessionLock(() => chrome.storage.local.remove(["session", "summary"])).then(() => respond({ ok: true }));
     return true;
   }
 });

@@ -261,7 +261,7 @@ export default function LandingPage() {
           <SetupStep n={4} title="Create your account and sign in here"
             action={!user && <SecondaryButton to="/login?mode=signup" icon="person_add">Create an account</SecondaryButton>}>
             Sign up on this site with Google or email. The extension picks up your sign-in automatically — stay signed in here
-            and it keeps syncing. To check, click the LeetFlow icon → ⚙ Settings: it should say <em>Signed in</em>.
+            and it keeps syncing. To check, click the LeetFlow icon → ⚙ Settings: your account's email should be shown.
           </SetupStep>
           <SetupStep n={5} title="Solve on LeetCode"
             action={<SecondaryButton href="https://leetcode.com/problemset/" icon="open_in_new">Go to LeetCode</SecondaryButton>}>
